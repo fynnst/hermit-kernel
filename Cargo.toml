@@ -54,15 +54,56 @@ default = [
 	"virtio-vsock",
 ]
 
-#! ### Syscall Features
+#! ### Process Features
+#!
+#! These features are currently only implemented for x86-64.
+#! On other architectures, they compile but have no effect.
 
-## Enables multiple address spaces.
+## Enables processes with separate address spaces.
 ##
-## This feature makes Hermit use traditional system calls for communicating with the kernel
-## instead of using function calls.
+## Each process gets its own level-4 page table.
+## The kernel lives in the first level-4 entry, which is shared by all address spaces,
+## while the rest of the virtual address space is private to each process.
+##
+## This is a building block for [`loadable-applications`](#loadable-applications) and
+## not useful on its own, since an application linked into the kernel lives entirely
+## in the shared kernel memory.
 ##
 ## Note that this feature is not complete yet.
-common-os = []
+## Currently, only the address spaces are implemented, not process management.
+##
+## Requires `kernel-stack`: kernel code must run on the task's kernel stack, which lives in
+## kernel memory shared by all address spaces, and not on a stack in per-process memory.
+processes = ["kernel-stack"]
+
+## Enables running separately compiled ELF applications.
+##
+## The application is not linked into the kernel, but loaded from an ELF file into
+## its own process.
+## It still runs in kernel mode (ring 0) and enters the kernel without a privilege transition.
+##
+## Note that this feature is not complete yet.
+loadable-applications = ["processes"]
+
+# TODO Consider adding additive feature traditional-syscalls = ["loadable-applications"], which could enable normal syscalls even if the user programs run in ring 0
+
+## Enables running applications in user mode (ring 3).
+##
+## Applications are separated from the kernel through the user/supervisor privilege levels
+## and communicate with the kernel through traditional system calls instead of function calls.
+##
+## With this feature, the `sys_*` functions do not switch to the kernel stack themselves
+## (see `kernel-stack`), because the system call entry already does.
+##
+## Note that this feature is not complete yet.
+user-mode = ["loadable-applications"]
+
+## Enables Hermit as a common, monolithic operating system.
+##
+## Currently, this is an alias for [`user-mode`](#user-mode).
+common-os = ["user-mode"] # TODO Rename to user-space maybe
+
+#! ### Syscall Features
 
 ## Enables support for memory management system calls.
 ##

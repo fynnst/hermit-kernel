@@ -4,7 +4,9 @@ use x86_64::registers::control::Cr0Flags;
 
 use crate::arch::kernel::gdt::set_current_kernel_stack;
 
-#[cfg(not(feature = "common-os"))]
+// FIXME: In gs variants of this macro, actually save gs instead of fs (rdgsbase instead of rdfsbase, same for wr)
+
+#[cfg(not(feature = "user-mode"))]
 macro_rules! push_gs {
 	() => {
 		r#"
@@ -12,7 +14,7 @@ macro_rules! push_gs {
 	};
 }
 
-#[cfg(not(feature = "common-os"))]
+#[cfg(not(feature = "user-mode"))]
 macro_rules! pop_gs {
 	() => {
 		r#"
@@ -20,7 +22,7 @@ macro_rules! pop_gs {
 	};
 }
 
-#[cfg(all(feature = "fsgsbase", feature = "common-os"))]
+#[cfg(all(feature = "fsgsbase", feature = "user-mode"))]
 macro_rules! push_gs {
 	() => {
 		r#"
@@ -30,7 +32,7 @@ macro_rules! push_gs {
 	};
 }
 
-#[cfg(all(feature = "fsgsbase", feature = "common-os"))]
+#[cfg(all(feature = "fsgsbase", feature = "user-mode"))]
 macro_rules! pop_gs {
 	() => {
 		r#"
@@ -40,7 +42,7 @@ macro_rules! pop_gs {
 	};
 }
 
-#[cfg(all(not(feature = "fsgsbase"), feature = "common-os"))]
+#[cfg(all(not(feature = "fsgsbase"), feature = "user-mode"))]
 macro_rules! push_gs {
 	() => {
 		r#"
@@ -53,7 +55,7 @@ macro_rules! push_gs {
 	};
 }
 
-#[cfg(all(not(feature = "fsgsbase"), feature = "common-os"))]
+#[cfg(all(not(feature = "fsgsbase"), feature = "user-mode"))]
 macro_rules! pop_gs {
 	() => {
 		r#"

@@ -3,7 +3,7 @@ use core::{fmt, ptr};
 use free_list::PageLayout;
 use memory_addresses::arch::x86_64::{PhysAddr, VirtAddr};
 use x86_64::registers::control::{Cr0, Cr0Flags, Cr2, Cr3};
-#[cfg(feature = "common-os")]
+#[cfg(feature = "user-mode")]
 use x86_64::registers::segmentation::SegmentSelector;
 pub use x86_64::structures::idt::InterruptStackFrame as ExceptionStackFrame;
 use x86_64::structures::idt::PageFaultErrorCode;
@@ -45,11 +45,11 @@ pub trait PageTableEntryFlagsExt {
 	#[allow(dead_code)]
 	fn set_execute(&mut self, execute: bool) -> &mut Self;
 
-	#[cfg(feature = "common-os")]
+	#[cfg(feature = "user-mode")]
 	fn user(&mut self) -> &mut Self;
 
 	#[expect(dead_code)]
-	#[cfg(feature = "common-os")]
+	#[cfg(feature = "user-mode")]
 	fn kernel(&mut self) -> &mut Self;
 }
 
@@ -82,13 +82,13 @@ impl PageTableEntryFlagsExt for PageTableEntryFlags {
 		self
 	}
 
-	#[cfg(feature = "common-os")]
+	#[cfg(feature = "user-mode")]
 	fn user(&mut self) -> &mut Self {
 		self.insert(PageTableEntryFlags::USER_ACCESSIBLE);
 		self
 	}
 
-	#[cfg(feature = "common-os")]
+	#[cfg(feature = "user-mode")]
 	fn kernel(&mut self) -> &mut Self {
 		self.remove(PageTableEntryFlags::USER_ACCESSIBLE);
 		self
@@ -284,7 +284,7 @@ where
 	}
 }
 
-#[cfg(not(feature = "common-os"))]
+#[cfg(not(feature = "user-mode"))]
 pub(crate) extern "x86-interrupt" fn page_fault_handler(
 	stack_frame: ExceptionStackFrame,
 	error_code: PageFaultErrorCode,
@@ -298,11 +298,12 @@ pub(crate) extern "x86-interrupt" fn page_fault_handler(
 	scheduler::abort();
 }
 
-#[cfg(feature = "common-os")]
+#[cfg(feature = "user-mode")]
 pub(crate) extern "x86-interrupt" fn page_fault_handler(
 	mut stack_frame: ExceptionStackFrame,
 	error_code: PageFaultErrorCode,
 ) {
+	// TODO Why not using swapgs() function? Also, why not stack_frame.code_segment?
 	unsafe {
 		if stack_frame.as_mut().read().code_segment != SegmentSelector(0x08) {
 			core::arch::asm!("swapgs", options(nostack));
@@ -324,7 +325,7 @@ pub unsafe fn init() {
 
 	ensure_p4_writable();
 
-	#[cfg(feature = "common-os")]
+	#[cfg(feature = "processes")]
 	{
 		let (frame, _flags) = Cr3::read();
 		scheduler::BOOT_ROOT_PAGE_TABLE
@@ -382,7 +383,7 @@ fn ensure_p4_writable() {
 	unsafe { without_protect(make_writable) }
 }
 
-#[cfg(feature = "common-os")]
+#[cfg(feature = "processes")]
 pub fn create_new_root_page_table() -> usize {
 	use core::slice;
 

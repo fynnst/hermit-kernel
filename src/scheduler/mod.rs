@@ -487,8 +487,12 @@ impl PerCoreScheduler {
 
 	/// Creates a new map between file descriptor and their IO interface and
 	/// clone the standard descriptors.
-	#[cfg(feature = "common-os")]
-	#[cfg_attr(not(target_arch = "x86_64"), expect(dead_code))]
+	#[cfg(feature = "loadable-applications")]
+	// TODO Remove not(feature = "user-mode")) when loading apps in ring 0 is supported
+	#[cfg_attr(
+		any(not(target_arch = "x86_64"), not(feature = "user-mode")),
+		expect(dead_code)
+	)]
 	pub fn recreate_objmap(&self) -> io::Result<()> {
 		let mut map = HashMap::<RawFd, Arc<async_lock::RwLock<Fd>>, RandomState>::with_hasher(
 			RandomState::with_seeds(0, 0, 0, 0),
@@ -884,7 +888,7 @@ fn get_tid() -> TaskId {
 #[inline]
 pub(crate) fn abort() -> ! {
 	cfg_select! {
-		feature = "common-os" => {
+		feature = "loadable-applications" => {
 			error!("Aborting tread execution");
 			core_scheduler().exit(-1)
 		}
@@ -1003,10 +1007,10 @@ fn get_task_handle(id: TaskId) -> Option<TaskHandle> {
 	TASKS.lock().get(&id).copied()
 }
 
-#[cfg(all(target_arch = "x86_64", feature = "common-os"))]
+#[cfg(all(target_arch = "x86_64", feature = "processes"))]
 pub(crate) static BOOT_ROOT_PAGE_TABLE: OnceCell<usize> = OnceCell::new();
 
-#[cfg(all(target_arch = "x86_64", feature = "common-os"))]
+#[cfg(all(target_arch = "x86_64", feature = "processes"))]
 pub(crate) fn get_root_page_table() -> usize {
 	let current_task_borrowed = core_scheduler().current_task.borrow_mut();
 	current_task_borrowed.root_page_table

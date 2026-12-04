@@ -275,7 +275,7 @@ impl TaskFrame for Task {
 	fn create_stack_frame(&mut self, func: unsafe extern "C" fn(usize), arg: usize) {
 		// Check if the task (process or thread) uses Thread-Local-Storage.
 		// check is TLS is already allocated
-		#[cfg(not(feature = "common-os"))]
+		#[cfg(not(feature = "loadable-applications"))]
 		if self.tls.is_none() {
 			use crate::scheduler::task::tls::Tls;
 
@@ -292,7 +292,7 @@ impl TaskFrame for Task {
 			stack -= size_of::<State>();
 
 			let state = stack.as_mut_ptr::<State>();
-			#[cfg(not(feature = "common-os"))]
+			#[cfg(not(feature = "loadable-applications"))]
 			if let Some(tls) = &self.tls {
 				(*state).tp = tls.thread_ptr().expose_provenance();
 			}

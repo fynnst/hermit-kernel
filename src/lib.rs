@@ -97,13 +97,16 @@
 #![cfg_attr(target_arch = "x86_64", feature(abi_x86_interrupt))]
 #![cfg_attr(any(feature = "virtio", feature = "rtl8139"), feature(allocator_ext))]
 #![cfg_attr(docsrs, feature(doc_cfg))]
-#![cfg_attr(not(any(feature = "common-os", feature = "nostd")), feature(linkage))]
+#![cfg_attr(
+	not(any(feature = "loadable-applications", feature = "nostd")),
+	feature(linkage)
+)]
 #![cfg_attr(
 	any(target_arch = "aarch64", target_arch = "riscv64"),
 	feature(specialization)
 )]
 #![cfg_attr(
-	not(any(feature = "common-os", feature = "nostd")),
+	not(any(feature = "loadable-applications", feature = "nostd")),
 	feature(thread_local)
 )]
 #![cfg_attr(target_os = "none", no_std)]
@@ -138,7 +141,7 @@ mod logging;
 #[cfg(feature = "acpi")]
 mod acpi;
 pub mod arch;
-#[cfg(all(feature = "common-os", target_arch = "x86_64"))]
+#[cfg(all(feature = "loadable-applications", target_arch = "x86_64"))]
 pub mod common_os;
 pub mod config;
 pub mod console;

@@ -29,7 +29,7 @@ use crate::fd::{
 use crate::fs::{self, FileAttr, SeekWhence};
 use crate::{env, init_buf};
 
-#[cfg(all(target_os = "none", not(feature = "common-os")))]
+#[cfg(all(target_os = "none", not(feature = "loadable-applications")))]
 mod alloc_;
 mod entropy;
 mod futex;
@@ -42,7 +42,7 @@ mod semaphore;
 #[cfg(any(feature = "net", feature = "virtio-vsock"))]
 pub mod socket;
 mod system;
-#[cfg(feature = "common-os")]
+#[cfg(feature = "user-mode")]
 pub(crate) mod table;
 mod tasks;
 mod timer;

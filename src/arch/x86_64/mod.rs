@@ -3,13 +3,13 @@ pub mod mm;
 #[cfg(target_os = "none")]
 pub mod start;
 
-#[cfg(feature = "common-os")]
+#[cfg(feature = "user-mode")]
 use x86_64::registers::segmentation::SegmentSelector;
 
 use crate::arch::mm::paging::ExceptionStackFrame;
 
 /// Swap the GS register, if the user-space is is interrupted.
-#[cfg(feature = "common-os")]
+#[cfg(feature = "user-mode")]
 #[inline(always)]
 pub(crate) fn swapgs(stack_frame: &ExceptionStackFrame) {
 	use core::arch::asm;
@@ -20,6 +20,6 @@ pub(crate) fn swapgs(stack_frame: &ExceptionStackFrame) {
 	}
 }
 
-#[cfg(not(feature = "common-os"))]
+#[cfg(not(feature = "user-mode"))]
 #[inline(always)]
 pub(crate) fn swapgs(_stack_frame: &ExceptionStackFrame) {}

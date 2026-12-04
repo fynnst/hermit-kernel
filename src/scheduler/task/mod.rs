@@ -1,6 +1,6 @@
 #![allow(clippy::type_complexity)]
 
-#[cfg(not(feature = "common-os"))]
+#[cfg(not(feature = "loadable-applications"))]
 pub(crate) mod tls;
 
 use alloc::collections::LinkedList;
@@ -17,7 +17,7 @@ use hermit_sync::{OnceCell, RwSpinLock};
 use memory_addresses::VirtAddr;
 use smallvec::SmallVec;
 
-#[cfg(not(feature = "common-os"))]
+#[cfg(not(feature = "loadable-applications"))]
 use self::tls::Tls;
 use super::timer_interrupts::{Source, create_timer_abs};
 use crate::arch::kernel::core_local::*;
@@ -348,10 +348,11 @@ pub(crate) struct Task {
 	/// Mapping between file descriptor and the referenced IO interface
 	pub object_map: Arc<RwSpinLock<HashMap<RawFd, Arc<async_lock::RwLock<Fd>>, RandomState>>>,
 	/// Task Thread-Local-Storage (TLS)
-	#[cfg(not(feature = "common-os"))]
+	#[cfg(not(feature = "loadable-applications"))]
+	// TODO Needs some additional field for future thread spawns of the loaded app itself (create TLs with the app's ELF env)
 	pub tls: Option<Tls>,
 	// Physical address of the 1st level page table
-	#[cfg(all(target_arch = "x86_64", feature = "common-os"))]
+	#[cfg(all(target_arch = "x86_64", feature = "processes"))]
 	pub root_page_table: usize,
 }
 
@@ -381,9 +382,9 @@ impl Task {
 			core_id,
 			stacks,
 			object_map,
-			#[cfg(not(feature = "common-os"))]
+			#[cfg(not(feature = "loadable-applications"))]
 			tls: None,
-			#[cfg(all(target_arch = "x86_64", feature = "common-os"))]
+			#[cfg(all(target_arch = "x86_64", feature = "processes"))]
 			root_page_table: crate::arch::mm::paging::create_new_root_page_table(),
 		}
 	}
@@ -412,7 +413,7 @@ impl Task {
 			stdio::setup(&mut objmap.write());
 		}
 
-		#[cfg(not(feature = "common-os"))]
+		#[cfg(not(feature = "loadable-applications"))]
 		let tls = if cfg!(feature = "instrument-mcount") {
 			Tls::from_env().inspect(Tls::set_thread_ptr)
 		} else {
@@ -429,9 +430,9 @@ impl Task {
 			core_id,
 			stacks: TaskStacks::from_boot_stacks(),
 			object_map: OBJECT_MAP.get().unwrap().clone(),
-			#[cfg(not(feature = "common-os"))]
+			#[cfg(not(feature = "loadable-applications"))]
 			tls,
-			#[cfg(all(target_arch = "x86_64", feature = "common-os"))]
+			#[cfg(all(target_arch = "x86_64", feature = "processes"))]
 			root_page_table: *crate::scheduler::BOOT_ROOT_PAGE_TABLE.get().unwrap(),
 		}
 	}

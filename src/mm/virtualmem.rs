@@ -72,7 +72,7 @@ pub fn kernel_heap_end() -> VirtAddr {
 		target_arch = "x86_64" => {
 			use x86_64::structures::paging::PageTableIndex;
 
-			let p4_index = if cfg!(feature = "common-os") {
+			let p4_index = if cfg!(feature = "processes") {
 				PageTableIndex::new(1)
 			} else {
 				PageTableIndex::new(256)

@@ -873,7 +873,7 @@ pub fn configure() {
 	}
 
 	// enable support of syscall and sysret
-	#[cfg(feature = "common-os")]
+	#[cfg(feature = "user-mode")]
 	{
 		use x86_64::PrivilegeLevel;
 		use x86_64::registers::model_specific::{LStar, SFMask, Star};

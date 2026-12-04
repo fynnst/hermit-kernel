@@ -19,8 +19,8 @@ use crate::scheduler::{PerCoreSchedulerExt, timer_interrupts};
 
 #[repr(C, packed)]
 struct State {
-	#[cfg(feature = "common-os")]
-	/// GS register
+	#[cfg(feature = "user-mode")]
+	/// User GS base (held in KERNEL_GS_BASE while in the kernel)
 	gs: u64,
 	/// FS register for TLS support
 	fs: u64,
@@ -265,10 +265,11 @@ extern "C" fn task_entry(func: extern "C" fn(usize), arg: usize) -> ! {
 	core_scheduler().exit(0)
 }
 
+// FIXME Set GS register to 0 if user-mode is active
 impl TaskFrame for Task {
 	fn create_stack_frame(&mut self, func: unsafe extern "C" fn(usize), arg: usize) {
 		// Check if TLS is allocated already and if the task uses thread-local storage.
-		#[cfg(not(feature = "common-os"))]
+		#[cfg(not(feature = "loadable-applications"))]
 		if self.tls.is_none() {
 			use crate::scheduler::task::tls::Tls;
 
@@ -285,7 +286,7 @@ impl TaskFrame for Task {
 			stack -= size_of::<State>();
 
 			let state = stack.as_mut_ptr::<State>();
-			#[cfg(not(feature = "common-os"))]
+			#[cfg(not(feature = "loadable-applications"))]
 			if let Some(tls) = &self.tls {
 				(*state).fs = tls.thread_ptr().addr() as u64;
 			}
@@ -308,6 +309,7 @@ impl TaskFrame for Task {
 	}
 }
 
+// FIXME Swap GS register to kernel GS value if in ring 3 (feature=user-mode) (swapgs(&_stack_frame); at beginning and end of the function)
 extern "x86-interrupt" fn timer_handler(_stack_frame: interrupts::ExceptionStackFrame) {
 	increment_irq_counter(apic::TIMER_INTERRUPT_NUMBER);
 

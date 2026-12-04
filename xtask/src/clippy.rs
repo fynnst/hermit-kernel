@@ -20,6 +20,9 @@ impl Clippy {
 
 			clippy().run()?;
 			clippy().arg("--features=common-os").run()?;
+			clippy().arg("--features=user-mode").run()?;
+			clippy().arg("--features=loadable-applications").run()?;
+			clippy().arg("--features=processes").run()?;
 			clippy()
 				.arg("--features=acpi,dns,fsgsbase,pci,smp,vga,initramfs")
 				.run()?;

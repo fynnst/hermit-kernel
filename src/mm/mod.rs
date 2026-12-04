@@ -3,7 +3,7 @@
 //! This is an overview of Hermit's memory layout:
 //!
 //! - `DeviceAlloc.device_offset` is 0 if `!cfg!(careful)`
-//! - User space virtual memory is only used if `!cfg!(feature = "common-os")`
+//! - User space virtual memory is only used if `!cfg!(feature = "processes")`
 //! - On x86-64, PCI BARs, I/O APICs, and local APICs may be in `0xc0000000..0xffffffff`, which could be inside of `MEM`.
 //!
 //! ```text
@@ -136,11 +136,13 @@ pub(crate) fn init() {
 	let mut map_size;
 	let heap_start_addr;
 
-	#[cfg(feature = "common-os")]
+	#[cfg(feature = "loadable-applications")]
 	{
+		info!("Reserving memory for loaded applications!");
+		#[cfg(feature = "common-os")]
 		info!("Using Hermit as common OS!");
 
-		// we reserve at least 75% of the memory for the user space
+		// we reserve at least 75% of the memory for the user applications
 		let reserve: usize = (avail_mem * 75) / 100;
 		// 64 MB is enough as kernel heap
 		let reserve = core::cmp::min(reserve, 0x0400_0000);
@@ -181,7 +183,7 @@ pub(crate) fn init() {
 		}
 	}
 
-	#[cfg(not(feature = "common-os"))]
+	#[cfg(not(feature = "loadable-applications"))]
 	{
 		// we reserve 10% of the memory for stack allocations
 		#[cfg(not(feature = "mman"))]

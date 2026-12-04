@@ -6,7 +6,7 @@ use core::sync::atomic::Ordering;
 use x86_64::VirtAddr;
 use x86_64::instructions::tables;
 use x86_64::registers::segmentation::{CS, DS, ES, SS, Segment};
-#[cfg(feature = "common-os")]
+#[cfg(feature = "user-mode")]
 use x86_64::structures::gdt::DescriptorFlags;
 use x86_64::structures::gdt::{Descriptor, GlobalDescriptorTable};
 use x86_64::structures::tss::TaskStateSegment;
@@ -22,7 +22,7 @@ pub fn add_current_core() {
 	let gdt: &mut GlobalDescriptorTable = Box::leak(Box::new(GlobalDescriptorTable::new()));
 	let kernel_code_selector = gdt.append(Descriptor::kernel_code_segment());
 	let kernel_data_selector = gdt.append(Descriptor::kernel_data_segment());
-	#[cfg(feature = "common-os")]
+	#[cfg(feature = "user-mode")]
 	{
 		let _user_code32_selector =
 			gdt.append(Descriptor::UserSegment(DescriptorFlags::USER_CODE32.bits()));
@@ -74,7 +74,7 @@ pub fn add_current_core() {
 }
 
 pub extern "C" fn set_current_kernel_stack() {
-	#[cfg(feature = "common-os")]
+	#[cfg(feature = "processes")]
 	{
 		use x86_64::PhysAddr;
 		use x86_64::registers::control::Cr3;

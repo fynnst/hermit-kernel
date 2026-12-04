@@ -95,6 +95,8 @@ idle-poll = []
 alloc-stats = []
 instrument-mcount = []
 kernel-stack = []
+processes = []
+# TODO Add loadable-applications & user-mode in the future
 randomize-layout = []
 shell = []
 strace = []

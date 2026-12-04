@@ -678,7 +678,7 @@ impl From<Infallible> for Errno {
 }
 
 /// Returns the pointer to `errno`.
-#[cfg(not(any(feature = "common-os", feature = "nostd")))]
+#[cfg(not(any(feature = "loadable-applications", feature = "nostd")))]
 #[unsafe(no_mangle)]
 #[linkage = "weak"]
 pub extern "C" fn sys_errno_location() -> *mut i32 {
@@ -706,7 +706,7 @@ pub extern "C" fn sys_get_errno() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn sys_errno() -> i32 {
 	cfg_select! {
-		feature = "common-os" => 0,
+		feature = "loadable-applications" => 0,
 		_ => unsafe { *sys_errno_location() },
 	}
 }
@@ -722,7 +722,7 @@ pub(crate) trait ToErrno {
 	{
 		if let Some(errno) = self.to_errno() {
 			cfg_select! {
-				any(feature = "common-os", feature = "nostd") => {
+				any(feature = "loadable-applications", feature = "nostd") => {
 					let _ = errno;
 				}
 				_ => unsafe {

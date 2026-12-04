@@ -1,7 +1,7 @@
-#[cfg(feature = "common-os")]
+#[cfg(feature = "user-mode")]
 use core::arch::asm;
 use core::ptr;
-#[cfg(feature = "common-os")]
+#[cfg(feature = "loadable-applications")]
 use core::slice;
 use core::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 
@@ -34,7 +34,7 @@ pub mod processor;
 pub mod scheduler;
 pub mod serial;
 pub mod switch;
-#[cfg(feature = "common-os")]
+#[cfg(feature = "user-mode")]
 mod syscall;
 pub(crate) mod systemtime;
 #[cfg(feature = "vga")]
@@ -159,12 +159,12 @@ pub static CPU_ONLINE: AtomicU32 = AtomicU32::new(0);
 
 pub static CURRENT_STACK_ADDRESS: AtomicPtr<u8> = AtomicPtr::new(ptr::null_mut());
 
-#[cfg(feature = "common-os")]
+#[cfg(feature = "loadable-applications")]
 const LOADER_START: usize = 0x0100_0000_0000;
-#[cfg(feature = "common-os")]
+#[cfg(feature = "loadable-applications")]
 const LOADER_STACK_SIZE: usize = 0x8000;
 
-#[cfg(feature = "common-os")]
+#[cfg(feature = "loadable-applications")]
 pub fn load_application<F, T>(code_size: u64, tls_size: u64, func: F) -> T
 where
 	F: FnOnce(&'static mut [u8], Option<&'static mut [u8]>) -> T,
@@ -183,7 +183,9 @@ where
 	let physaddr = PhysAddr::from(frame_range.start());
 
 	let mut flags = PageTableEntryFlags::normal();
-	flags.user().set_execute(true);
+	#[cfg(feature = "user-mode")]
+	flags.user();
+	flags.set_execute(true);
 	paging::map::<BasePageSize>(
 		VirtAddr::from(LOADER_START),
 		physaddr,
@@ -207,7 +209,9 @@ where
 		let frame_range = FrameAlloc::allocate(layout).unwrap();
 		let physaddr = PhysAddr::from(frame_range.start());
 
+		#[cfg_attr(not(feature = "user-mode"), expect(unused_mut))]
 		let mut flags = PageTableEntryFlags::normal();
+		#[cfg(feature = "user-mode")]
 		flags.user();
 		let tls_virt = VirtAddr::from(LOADER_START + code_size + BasePageSize::SIZE as usize);
 		paging::map::<BasePageSize>(
@@ -235,7 +239,7 @@ where
 	}
 }
 
-#[cfg(feature = "common-os")]
+#[cfg(feature = "user-mode")]
 pub unsafe fn jump_to_user_land(entry_point: usize, code_size: usize, arg: &[&str]) -> ! {
 	use alloc::ffi::CString;
 
@@ -294,6 +298,6 @@ pub unsafe fn jump_to_user_land(entry_point: usize, code_size: usize, arg: &[&st
 			in(reg) argv.len(),
 			in(reg) argv.as_ptr(),
 			options(noreturn)
-		);
+		)
 	}
 }
