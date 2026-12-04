@@ -1015,3 +1015,83 @@ pub(crate) fn get_root_page_table() -> usize {
 	let current_task_borrowed = core_scheduler().current_task.borrow_mut();
 	current_task_borrowed.root_page_table
 }
+
+#[cfg(all(test, target_arch = "x86_64", feature = "processes"))]
+mod tests {
+	use core::hint;
+	use core::sync::atomic::AtomicUsize;
+
+	use x86_64::registers::control::Cr3;
+
+	use super::*;
+	use crate::config::USER_STACK_SIZE;
+
+	const NUM_TASKS: usize = 4;
+	const NUM_SWITCHES: usize = 20;
+
+	/// The root page table each spawned task observed.
+	static ROOTS: [AtomicUsize; NUM_TASKS] = [const { AtomicUsize::new(0) }; NUM_TASKS];
+
+	/// Asserts that CR3 holds the current task's root page table and returns it.
+	fn assert_cr3_is_current_root() -> usize {
+		let root = get_root_page_table();
+		let cr3 = usize::try_from(Cr3::read().0.start_address().as_u64()).unwrap();
+		assert_eq!(
+			cr3, root,
+			"CR3 does not hold the current task's root page table"
+		);
+		root
+	}
+
+	/// Gives other tasks (and preemption) a chance to run.
+	fn switch_away() {
+		core_scheduler().reschedule();
+		for _ in 0..10_000 {
+			hint::spin_loop();
+		}
+	}
+
+	extern "C" fn check_task(i: usize) {
+		let root = assert_cr3_is_current_root();
+		for _ in 0..NUM_SWITCHES {
+			switch_away();
+			assert_eq!(
+				assert_cr3_is_current_root(),
+				root,
+				"the root page table of a task changed"
+			);
+		}
+		ROOTS[i].store(root, Ordering::SeqCst);
+	}
+
+	#[test_case]
+	fn scheduler_switches_root_page_table() {
+		let own_root = assert_cr3_is_current_root();
+
+		let ids = (0..NUM_TASKS)
+			.map(|i| unsafe { spawn(check_task, i, NORMAL_PRIO, USER_STACK_SIZE, -1) })
+			.collect::<Vec<_>>();
+
+		for _ in 0..NUM_SWITCHES {
+			switch_away();
+			assert_eq!(assert_cr3_is_current_root(), own_root);
+		}
+
+		for id in ids {
+			join(id).unwrap();
+		}
+		assert_eq!(assert_cr3_is_current_root(), own_root);
+
+		// Currently, every task gets its own root page table.
+		// FIXME: Threads of the same process should share one.
+		let mut roots = ROOTS
+			.iter()
+			.map(|root| root.load(Ordering::SeqCst))
+			.collect::<Vec<_>>();
+		assert!(roots.iter().all(|&root| root != 0), "a task did not finish");
+		roots.push(own_root);
+		roots.sort_unstable();
+		roots.dedup();
+		assert_eq!(roots.len(), NUM_TASKS + 1, "tasks share a root page table");
+	}
+}

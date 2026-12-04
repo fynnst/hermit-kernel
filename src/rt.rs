@@ -19,20 +19,38 @@ extern "C" fn runtime_entry(_argc: i32, _argv: *const *const u8, _env: *const *c
 	core_scheduler().exit(0)
 }
 
+/// A kernel unit test, printing its name before it runs.
+#[cfg(test)]
+pub trait Testable {
+	fn run(&self);
+}
+
+#[cfg(test)]
+impl<T: Fn()> Testable for T {
+	fn run(&self) {
+		println!("test {} ...", core::any::type_name::<T>());
+		self();
+		println!("test {} ... ok", core::any::type_name::<T>());
+	}
+}
+
 //https://github.com/rust-lang/rust/issues/50297#issuecomment-524180479
 #[cfg(test)]
-pub fn test_runner(tests: &[&dyn Fn()]) {
+pub fn test_runner(tests: &[&dyn Testable]) {
 	println!("Running {} tests", tests.len());
 	for test in tests {
-		test();
+		test.run();
 	}
-	core_scheduler().exit(0)
+	println!("All {} tests passed", tests.len());
+	// Shut down with exit code 0, so that the test runner sees a success.
+	// A failing test panics, which shuts down with a non-zero exit code.
+	scheduler::shutdown(0)
 }
 
 #[test_case]
 fn trivial_test() {
-	println!("Test test test");
-	panic!("Test called");
+	let two = core::hint::black_box(2);
+	assert_eq!(two + two, 4);
 }
 
 /// Entry point of a kernel thread, which initialize the libos

@@ -121,7 +121,12 @@ class QemuTestRunner(TestRunner):
     def validate_test_success(self, rc, stdout, stderr, execution_time) -> bool:
         assert rc != 0, "Error: rc is zero, something changed regarding the returncodes from qemu"
         if rc == 1:
-            print("Test failed due to QEMU error. Is QEMU installed?", file=sys.stderr)
+            # Both a kernel panic and a failure to start QEMU result in exit code 1.
+            # The output is dumped by the caller.
+            if contains_panic(stdout):
+                print("Test failed due to a kernel panic", file=sys.stderr)
+            else:
+                print("Test failed due to QEMU error. Is QEMU installed?", file=sys.stderr)
             return False
         elif rc != 3:
             # Since we are using asserts, tests should mostly fail due to a panic
@@ -182,9 +187,17 @@ def validate_stdout(stdout):
     :return: true if stdout does not indicate test failure
     """
     # Todo: support should_panic tests (Implementation on hermit side with custom panic handler)
-    if "!!!PANIC!!!" in stdout:
-        return False
-    return True
+    return not contains_panic(stdout)
+
+
+def contains_panic(stdout) -> bool:
+    """
+    :param stdout:
+    :return: true if stdout contains a kernel panic message
+    """
+    # The kernel prints panics as `[<core id>][PANIC] <message>` (see `src/rt.rs`).
+    # `!!!PANIC!!!` is the format of older kernel versions.
+    return stdout is not None and ("][PANIC]" in stdout or "!!!PANIC!!!" in stdout)
 
 
 def clean_test_name(name: str):
@@ -252,13 +265,6 @@ else:
                     num_cores=args.num_cores,
                     uhyve_path=args.uhyve_path)
 
-if test_name == "hermit":
-    print("Executing the Unittests is currently broken... Skipping Test NOT marking as failed")
-    # print("Note: If you want to execute all tests, consider adding the '--no-fail-fast' flag")
-    print("If you wish to manually execute the Unittests, you can simply run:")
-    print("`{}`".format(' '.join(test_runner.test_command)))
-    exit(0)
-
 rc, stdout, stderr, execution_time, timed_out = test_runner.run_test()
 if timed_out:
     print('Test {} did not finish before timeout of {} seconds'.format(test_name, args.timeout))
@@ -272,7 +278,7 @@ if test_ok :
         print("Test {} stderr: {}".format(test_name, stderr))
     exit(0)
 else:
-    print("Test failed: {} - runtime: {} seconds".format(test_name, execution_time / (10 ** 9)))
+    print("Test failed: {} - runtime: {} seconds".format(test_name, execution_time))
     print("Test failed - Dumping Stderr:\n{}\n\nDumping Stdout:\n{}\n".format(stderr, stdout), file=sys.stderr)
     exit(1)
 

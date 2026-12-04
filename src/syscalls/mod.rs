@@ -903,7 +903,7 @@ mod tests {
 	#[cfg(target_os = "none")]
 	#[test_case]
 	fn test_get_application_parameters() {
-		env::init();
+		// `env::init()` already ran during boot.
 		let (argc, argv, _envp) = get_application_parameters();
 		assert_ne!(argc, 0);
 		assert_ne!(argv, ptr::null());

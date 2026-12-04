@@ -1067,3 +1067,143 @@ mod offset_page_table {
 		}
 	}
 }
+
+#[cfg(all(test, feature = "processes"))]
+mod tests {
+	use alloc::boxed::Box;
+
+	use hermit_sync::without_interrupts;
+
+	use super::*;
+
+	/// An address in the private part of the address space.
+	///
+	/// It lies in level-4 entry 4, outside of the kernel's shared level-4 entry 0.
+	const PRIVATE_ADDR: u64 = 0x0200_0000_0000;
+
+	/// Runs `f` with `root` loaded into CR3 and restores the previous CR3 afterwards.
+	///
+	/// Interrupts are disabled, so that no task switch changes CR3 in between.
+	/// This is safe for kernel code, because the kernel lives in level-4 entry 0,
+	/// which every root page table shares.
+	fn with_root<R>(root: usize, f: impl FnOnce() -> R) -> R {
+		without_interrupts(|| {
+			let (prev_frame, flags) = Cr3::read_raw();
+			let frame = PhysFrame::from_start_address(x86_64::PhysAddr::new(root as u64)).unwrap();
+			unsafe { Cr3::write_raw(frame, flags) };
+			let ret = f();
+			unsafe { Cr3::write_raw(prev_frame, flags) };
+			ret
+		})
+	}
+
+	fn allocate_frame() -> PhysAddr {
+		let layout = PageLayout::from_size(BasePageSize::SIZE as usize).unwrap();
+		PhysAddr::from(FrameAlloc::allocate(layout).unwrap().start())
+	}
+
+	fn is_mapped(addr: VirtAddr) -> bool {
+		unsafe { identity_mapped_page_table() }
+			.translate_addr(addr.into())
+			.is_some()
+	}
+
+	#[test_case]
+	fn new_root_page_table_shares_only_the_kernel_half() {
+		let kernel_entry_addr = unsafe { identity_mapped_page_table() }.level_4_table()[0].addr();
+
+		let root = create_new_root_page_table();
+
+		with_root(root, || {
+			let page_table = unsafe { identity_mapped_page_table() };
+			let pml4 = page_table.level_4_table();
+
+			assert!(pml4[0].flags().contains(PageTableEntryFlags::PRESENT));
+			assert_eq!(
+				pml4[0].addr(),
+				kernel_entry_addr,
+				"level-4 entry 0 does not point to the shared kernel tables"
+			);
+			assert_eq!(
+				pml4[511].addr().as_u64(),
+				root as u64,
+				"level-4 entry 511 is not a self-reference"
+			);
+			for (i, entry) in pml4.iter().enumerate().take(511).skip(1) {
+				assert!(
+					entry.is_unused(),
+					"level-4 entry {i} of a new root is not empty"
+				);
+			}
+		});
+	}
+
+	#[test_case]
+	fn private_memory_is_isolated_between_root_page_tables() {
+		let addr = VirtAddr::new(PRIVATE_ADDR);
+		let ptr = addr.as_mut_ptr::<u64>();
+		let flags = PageTableEntryFlags::normal();
+
+		// Kernel heap memory, which lives in the shared level-4 entry 0.
+		let shared = Box::into_raw(Box::new(0u64));
+
+		let root_a = create_new_root_page_table();
+		let root_b = create_new_root_page_table();
+		let frame_a = allocate_frame();
+		let frame_b = allocate_frame();
+
+		with_root(root_a, || {
+			map::<BasePageSize>(addr, frame_a, 1, flags);
+			unsafe {
+				ptr.write_volatile(0xaaaa);
+				shared.write_volatile(1);
+			}
+		});
+
+		with_root(root_b, || {
+			assert!(!is_mapped(addr), "private mapping of A is visible in B");
+			assert_eq!(
+				unsafe { shared.read_volatile() },
+				1,
+				"kernel heap is not shared between root page tables"
+			);
+			map::<BasePageSize>(addr, frame_b, 1, flags);
+			unsafe { ptr.write_volatile(0xbbbb) };
+		});
+
+		with_root(root_a, || {
+			assert_eq!(
+				unsafe { ptr.read_volatile() },
+				0xaaaa,
+				"B overwrote A's memory"
+			);
+			unmap::<BasePageSize>(addr, 1);
+		});
+
+		with_root(root_b, || {
+			assert_eq!(
+				unsafe { ptr.read_volatile() },
+				0xbbbb,
+				"A overwrote B's memory"
+			);
+			unmap::<BasePageSize>(addr, 1);
+		});
+
+		assert!(
+			!is_mapped(addr),
+			"private mappings of A or B are visible in the test's own address space"
+		);
+
+		// The root page tables and their intermediate tables are leaked,
+		// because there is no function to free a root page table yet.
+		unsafe {
+			for frame in [frame_a, frame_b] {
+				let start = frame.as_usize();
+				let range =
+					free_list::PageRange::new(start, start + BasePageSize::SIZE as usize).unwrap();
+				FrameAlloc::deallocate(range);
+			}
+			drop(Box::from_raw(shared));
+		}
+	}
+}
