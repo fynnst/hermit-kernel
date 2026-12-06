@@ -12,6 +12,7 @@ use crate::arch::kernel::{apic, interrupts};
 use crate::arch::mm::paging::{
 	BasePageSize, PageSize, PageTableEntryFlags, PageTableEntryFlagsExt,
 };
+use crate::arch::swapgs;
 use crate::config::*;
 use crate::mm::{FrameAlloc, PageAlloc, PageRangeAllocator};
 use crate::scheduler::task::{Task, TaskFrame};
@@ -265,7 +266,6 @@ extern "C" fn task_entry(func: extern "C" fn(usize), arg: usize) -> ! {
 	core_scheduler().exit(0)
 }
 
-// FIXME Set GS register to 0 if user-mode is active
 impl TaskFrame for Task {
 	fn create_stack_frame(&mut self, func: unsafe extern "C" fn(usize), arg: usize) {
 		// Check if TLS is allocated already and if the task uses thread-local storage.
@@ -293,6 +293,11 @@ impl TaskFrame for Task {
 			(*state).rip = task_start;
 			(*state).rdi = func as usize as u64;
 			(*state).rsi = arg as u64;
+			#[cfg(feature = "user-mode")]
+			{
+				// Do not leak kernel data and start user program with defined value
+				(*state).gs = 0;
+			}
 
 			// per default we disable interrupts
 			(*state).rflags = 0x1202u64;
@@ -309,8 +314,8 @@ impl TaskFrame for Task {
 	}
 }
 
-// FIXME Swap GS register to kernel GS value if in ring 3 (feature=user-mode) (swapgs(&_stack_frame); at beginning and end of the function)
-extern "x86-interrupt" fn timer_handler(_stack_frame: interrupts::ExceptionStackFrame) {
+extern "x86-interrupt" fn timer_handler(stack_frame: interrupts::ExceptionStackFrame) {
+	swapgs(&stack_frame);
 	increment_irq_counter(apic::TIMER_INTERRUPT_NUMBER);
 
 	debug!("Handle timer interrupt");
@@ -319,6 +324,7 @@ extern "x86-interrupt" fn timer_handler(_stack_frame: interrupts::ExceptionStack
 	core_scheduler().handle_waiting_tasks();
 	apic::eoi();
 	core_scheduler().reschedule();
+	swapgs(&stack_frame);
 }
 
 pub fn install_timer_handler() {

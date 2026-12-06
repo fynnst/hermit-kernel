@@ -4,8 +4,6 @@ use x86_64::registers::control::Cr0Flags;
 
 use crate::arch::kernel::gdt::set_current_kernel_stack;
 
-// FIXME: In gs variants of this macro, actually save gs instead of fs (rdgsbase instead of rdfsbase, same for wr)
-
 #[cfg(not(feature = "user-mode"))]
 macro_rules! push_gs {
 	() => {
@@ -25,8 +23,13 @@ macro_rules! pop_gs {
 #[cfg(all(feature = "fsgsbase", feature = "user-mode"))]
 macro_rules! push_gs {
 	() => {
+		// The user GS base is parked in KERNEL_GS_BASE while in the kernel, but rdgsbase reads the
+		// active GS base (the core's CoreLocal). Swap temporarily to read the user's value.
+		// Interrupts are disabled during a context switch, so nothing can observe the swapped GS.
 		r#"
-		rdfsbase rax
+		swapgs
+		rdgsbase rax
+		swapgs
 		push rax
 		"#
 	};
@@ -35,9 +38,12 @@ macro_rules! push_gs {
 #[cfg(all(feature = "fsgsbase", feature = "user-mode"))]
 macro_rules! pop_gs {
 	() => {
+		// See push_gs: write the user's value to KERNEL_GS_BASE, not to the active GS base.
 		r#"
 		pop rax
-		wrfsbase rax
+		swapgs
+		wrgsbase rax
+		swapgs
 		"#
 	};
 }
@@ -46,7 +52,7 @@ macro_rules! pop_gs {
 macro_rules! push_gs {
 	() => {
 		r#"
-		mov ecx, 0xc0000101 // Kernel GS.Base Model Specific Register
+		mov ecx, 0xc0000102 // IA32_KERNEL_GS_BASE: holds the user GS base while in the kernel
 		rdmsr
 		sub rsp, 8
 		mov [rsp+4], edx
@@ -59,7 +65,7 @@ macro_rules! push_gs {
 macro_rules! pop_gs {
 	() => {
 		r#"
-		mov ecx, 0xc0000101 // Kernel GS.Base Model Specific Register
+		mov ecx, 0xc0000102 // IA32_KERNEL_GS_BASE: holds the user GS base while in the kernel
 		mov edx, [rsp+4]
 		mov eax, [rsp]
 		add rsp, 8
@@ -144,6 +150,17 @@ macro_rules! save_context {
 macro_rules! restore_context {
 	() => {
 		concat!(
+			restore_context_without_return!(),
+			r#"
+			ret
+			"#
+		)
+	};
+}
+
+macro_rules! restore_context_without_return {
+	() => {
+		concat!(
 			pop_gs!(),
 			pop_fs!(),
 			r#"
@@ -163,7 +180,6 @@ macro_rules! restore_context {
 			pop rcx
 			pop rax
 			popfq
-			ret
 			"#
 		)
 	};

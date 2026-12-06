@@ -34,6 +34,11 @@ impl FrameAlloc {
 		}
 		Ok(range)
 	}
+
+	#[cfg(feature = "processes")]
+	pub fn free_space() -> usize {
+		PHYSICAL_FRAMES.lock().free_frames() * FRAME_SIZE
+	}
 }
 
 impl PageRangeAllocator for FrameAlloc {

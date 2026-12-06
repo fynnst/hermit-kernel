@@ -97,8 +97,10 @@
 #![cfg_attr(target_arch = "x86_64", feature(abi_x86_interrupt))]
 #![cfg_attr(any(feature = "virtio", feature = "rtl8139"), feature(allocator_ext))]
 #![cfg_attr(docsrs, feature(doc_cfg))]
+// Weak symbols: `sys_errno_location` (without `nostd`), `sys_spawn_process`/`sys_exec`
+// (with `loadable-applications`).
 #![cfg_attr(
-	not(any(feature = "loadable-applications", feature = "nostd")),
+	any(not(feature = "nostd"), feature = "loadable-applications"),
 	feature(linkage)
 )]
 #![cfg_attr(

@@ -1,4 +1,6 @@
 use alloc::collections::BTreeMap;
+#[cfg(feature = "loadable-applications")]
+use core::ffi::c_char;
 
 use hermit_sync::InterruptTicketMutex;
 
@@ -14,11 +16,42 @@ use crate::{arch, scheduler};
 #[cfg(feature = "newlib")]
 pub type SignalHandler = extern "C" fn(i32);
 pub type Tid = i32;
+pub type Pid = i32;
+
+/// Waitpid block the current process until termination of process `pid`.
+/// Returns 0 is the process terminates
+#[cfg(feature = "loadable-applications")]
+#[hermit_macro::system(errno)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sys_waitpid(pid: Pid) -> i32 {
+	match scheduler::join(TaskId::from(pid)) {
+		Ok(()) => 0,
+		_ => -i32::from(Errno::Inval),
+	}
+}
+
+/// Waitpid block the current process until termination of process `pid`.
+/// In case of a unikernel, this system call always fail.
+#[cfg(not(feature = "loadable-applications"))]
+#[hermit_macro::system(errno)]
+#[unsafe(no_mangle)]
+pub extern "C" fn sys_waitpid(_pid: Pid) -> i32 {
+	-i32::from(Errno::Nosys)
+}
 
 #[hermit_macro::system]
 #[unsafe(no_mangle)]
-pub extern "C" fn sys_getpid() -> Tid {
-	0
+pub extern "C" fn sys_getpid() -> Pid {
+	#[cfg(not(feature = "processes"))]
+	{
+		// A unikernel doesn't have a pid => return always 0
+		0
+	}
+
+	#[cfg(feature = "processes")]
+	{
+		core_scheduler().get_current_pid().into()
+	}
 }
 
 #[cfg(feature = "newlib")]
@@ -41,9 +74,39 @@ pub unsafe extern "C" fn sys_setprio(_id: *const Tid, _prio: i32) -> i32 {
 	-i32::from(Errno::Nosys)
 }
 
+/// loader will replace this function
+#[cfg(feature = "loadable-applications")]
+#[linkage = "weak"]
+#[unsafe(no_mangle)]
+pub extern "C" fn sys_spawn_process(
+	_path: *const c_char,
+	_argv: *const *const c_char,
+	_envp: *const *const c_char,
+) -> i32 {
+	-i32::from(Errno::Nosys)
+}
+
+/// loader will replace this function
+#[cfg(feature = "loadable-applications")]
+#[linkage = "weak"]
+#[unsafe(no_mangle)]
+pub extern "C" fn sys_exec(
+	_path: *const c_char,
+	_argv: *const *const c_char,
+	_envp: *const *const c_char,
+) -> i32 {
+	-i32::from(Errno::Nosys)
+}
+
 fn exit(arg: i32) -> ! {
 	debug!("Exit program with error code {arg}!");
-	super::shutdown(arg)
+	// FIXME Consider changing to processes to correctly handle processes spawned by fork()
+	if cfg!(not(feature = "loadable-applications")) {
+		super::shutdown(arg)
+	} else {
+		// FIXME Who shuts down the machine after all processes ended?
+		core_scheduler().exit(arg)
+	}
 }
 
 #[hermit_macro::system]
@@ -132,7 +195,7 @@ pub unsafe extern "C" fn sys_clone(id: *mut Tid, func: extern "C" fn(usize), arg
 	0
 }
 
-#[hermit_macro::system(errno)]
+#[hermit_macro::system]
 #[unsafe(no_mangle)]
 pub extern "C" fn sys_yield() {
 	core_scheduler().reschedule();

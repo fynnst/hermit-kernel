@@ -168,7 +168,12 @@ pub(crate) fn install() {
 			.set_stack_index(0);
 	}
 
+	// Only for statistics:
 	IRQ_NAMES.lock().insert(7, "FPU");
+	// Logging page faults only makes sense with lazy mapping, which is enabled together with the
+	// loadable-applications feature
+	#[cfg(feature = "loadable-applications")]
+	IRQ_NAMES.lock().insert(14, "Page Fault");
 }
 
 #[allow(unused_mut)]

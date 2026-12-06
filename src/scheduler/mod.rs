@@ -193,8 +193,8 @@ impl PerCoreSchedulerExt for &mut PerCoreScheduler {
 
 			TASKS.lock().remove(&current_id);
 
-			assert!(
-				remaining_tasks != 0,
+			assert_ne!(
+				remaining_tasks, 0,
 				"Last task exited with exit code {exit_code}"
 			);
 		});
@@ -225,6 +225,7 @@ impl From<NewTask> for Task {
 			stacks,
 			object_map,
 		} = value;
+
 		let mut task = Self::new(tid, core_id, TaskStatus::Ready, prio, stacks, object_map);
 		task.create_stack_frame(func, arg);
 		task
@@ -467,6 +468,21 @@ impl PerCoreScheduler {
 		without_interrupts(|| self.current_task.borrow().id)
 	}
 
+	#[cfg(feature = "processes")]
+	#[inline]
+	pub fn get_current_pid(&self) -> ProcessId {
+		without_interrupts(|| self.current_task.borrow().pid)
+	}
+
+	#[cfg(all(target_arch = "x86_64", feature = "loadable-applications"))]
+	#[inline]
+	pub fn set_current_task_object_map(
+		&mut self,
+		object_map: Arc<RwSpinLock<HashMap<RawFd, Arc<async_lock::RwLock<Fd>>, RandomState>>>,
+	) {
+		without_interrupts(|| self.current_task.borrow_mut().object_map = object_map);
+	}
+
 	#[inline]
 	pub fn get_current_task_object_map(
 		&self,
@@ -694,7 +710,15 @@ impl PerCoreScheduler {
 	fn cleanup_tasks(&mut self) {
 		// Pop the first finished task and remove it from the TASKS list, which implicitly deallocates all associated memory.
 		while let Some(finished_task) = self.finished_tasks.pop_front() {
-			debug!("Cleaning up task {}", finished_task.borrow().id);
+			let id = finished_task.borrow().id;
+			drop(finished_task);
+			#[cfg(feature = "processes")]
+			trace!(
+				"Cleaned up task {id} — free frames: {} KiB",
+				crate::mm::FrameAlloc::free_space() >> 10
+			);
+			#[cfg(not(feature = "processes"))]
+			debug!("Cleaned up task {id}");
 		}
 	}
 
@@ -864,6 +888,7 @@ impl PerCoreScheduler {
 				self.current_task.borrow_mut().last_fpu_state.save();
 			}
 			task.borrow().last_fpu_state.restore();
+
 			self.current_task = task;
 			unsafe {
 				switch_to_task(last_stack_pointer, new_stack_pointer.as_usize());
@@ -1010,14 +1035,21 @@ fn get_task_handle(id: TaskId) -> Option<TaskHandle> {
 #[cfg(all(target_arch = "x86_64", feature = "processes"))]
 pub(crate) static BOOT_ROOT_PAGE_TABLE: OnceCell<usize> = OnceCell::new();
 
+/// Returns the physical address of the current task's root page table.
+///
+/// Must be called with interrupts disabled (as during a context switch), because a timer
+/// interrupt could otherwise reschedule and mutably borrow the current task.
 #[cfg(all(target_arch = "x86_64", feature = "processes"))]
 pub(crate) fn get_root_page_table() -> usize {
-	let current_task_borrowed = core_scheduler().current_task.borrow_mut();
-	current_task_borrowed.root_page_table
+	debug_assert!(!x86_64::instructions::interrupts::are_enabled());
+	let current_task_borrowed = core_scheduler().current_task.borrow();
+	current_task_borrowed.root_page_table.as_usize()
 }
 
 #[cfg(all(test, target_arch = "x86_64", feature = "processes"))]
 mod tests {
+	#[cfg(not(feature = "smp"))]
+	use alloc::vec::Vec;
 	use core::hint;
 	use core::sync::atomic::AtomicUsize;
 
@@ -1034,7 +1066,7 @@ mod tests {
 
 	/// Asserts that CR3 holds the current task's root page table and returns it.
 	fn assert_cr3_is_current_root() -> usize {
-		let root = get_root_page_table();
+		let root = without_interrupts(get_root_page_table);
 		let cr3 = usize::try_from(Cr3::read().0.start_address().as_u64()).unwrap();
 		assert_eq!(
 			cr3, root,
