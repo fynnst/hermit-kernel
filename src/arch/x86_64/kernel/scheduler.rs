@@ -286,6 +286,11 @@ impl TaskFrame for Task {
 			stack -= size_of::<State>();
 
 			let state = stack.as_mut_ptr::<State>();
+			// The kernel stack is not zeroed on allocation. Start every register of the new task
+			// with a defined value (e.g. FS = 0 without TLS, GS = 0 with user-mode) instead of
+			// leftover data.
+			// This call zeroes the whole State struct.
+			state.write_bytes(0, 1);
 			#[cfg(not(feature = "loadable-applications"))]
 			if let Some(tls) = &self.tls {
 				(*state).fs = tls.thread_ptr().addr() as u64;
@@ -293,11 +298,6 @@ impl TaskFrame for Task {
 			(*state).rip = task_start;
 			(*state).rdi = func as usize as u64;
 			(*state).rsi = arg as u64;
-			#[cfg(feature = "user-mode")]
-			{
-				// Do not leak kernel data and start user program with defined value
-				(*state).gs = 0;
-			}
 
 			// per default we disable interrupts
 			(*state).rflags = 0x1202u64;

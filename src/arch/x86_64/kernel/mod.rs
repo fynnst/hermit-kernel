@@ -342,6 +342,10 @@ pub unsafe fn jump_to_user_land(
 
 	unsafe {
 		asm!(
+			// No interrupt may arrive between swapgs and iretq: it would come from CS = 0x08,
+			// so its handler would not swap back and would use the user GS as kernel GS.
+			// iretq re-enables interrupts through the pushed RFLAGS (IF = 1).
+			"cli",
 			"and rsp, {0}",
 			"swapgs",
 			"push {1}",
@@ -351,7 +355,7 @@ pub unsafe fn jump_to_user_land(
 			"push {5}",
 			// Clear the registers so that state cannot leak.
 			// rdi, rsi, and rdx carry argc, argv, and envp.
-			"xor rax, rax", "xor rbx, rbx", "xor rcx, rcx",
+			"xor rax, rax", "xor rbx, rbx", "xor rcx, rcx", "xor rbp, rbp",
 			"xor r8, r8", "xor r9, r9", "xor r10, r10",
 			"xor r11, r11", "xor r12, r12", "xor r13, r13",
 			"xor r14, r14", "xor r15, r15",
@@ -365,7 +369,7 @@ pub unsafe fn jump_to_user_land(
 			in("rdi") argc,
 			in("rsi") argv.as_ptr(),
 			in("rdx") envp.as_ptr(),
-			options(nostack, noreturn)
+			options(noreturn)
 		)
 	}
 }
