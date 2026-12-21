@@ -431,16 +431,28 @@ pub(crate) struct Task {
 	pub object_map: Arc<RwSpinLock<HashMap<RawFd, Arc<async_lock::RwLock<Fd>>, RandomState>>>,
 	/// Task Thread-Local-Storage (TLS)
 	#[cfg(not(feature = "loadable-applications"))]
-	// TODO Needs some additional field for future thread spawns of the loaded app itself (create TLs with the app's ELF env)
 	pub tls: Option<Tls>,
-	// Root page table, shared by all threads of the process.
+	/// Root page table, shared by all threads of the process.
 	#[cfg(all(target_arch = "x86_64", feature = "processes"))]
 	pub root_page_table: Arc<RootPageTable>,
+	/// Per-process TLS template; `None` without a `PT_TLS` segment.
+	#[cfg(feature = "loadable-applications")]
+	pub tls_template: Option<Arc<TlsTemplate>>,
 }
 
 pub(crate) trait TaskFrame {
 	/// Create the initial stack frame for a new task
 	fn create_stack_frame(&mut self, func: unsafe extern "C" fn(usize), arg: usize);
+}
+
+/// Per-process TLS template used to initialize the TLS of new threads.
+///
+/// `size` is the size of the TLS data block and `init` the TLS image of the
+/// freshly loaded binary.
+#[cfg(feature = "loadable-applications")]
+pub(crate) struct TlsTemplate {
+	pub size: usize,
+	pub init: Vec<u8>,
 }
 
 impl Task {
@@ -470,6 +482,8 @@ impl Task {
 			tls: None,
 			#[cfg(all(target_arch = "x86_64", feature = "processes"))]
 			root_page_table: Arc::new(RootPageTable::new(arch::mm::create_new_root_page_table())),
+			#[cfg(feature = "loadable-applications")]
+			tls_template: None,
 		}
 	}
 
@@ -524,6 +538,40 @@ impl Task {
 			root_page_table: Arc::new(RootPageTable::new_boot(
 				*crate::scheduler::BOOT_ROOT_PAGE_TABLE.get().unwrap(),
 			)),
+			#[cfg(feature = "loadable-applications")]
+			tls_template: None,
+		}
+	}
+
+	// FIXME Eventually change to #[cfg(feature = "processes")] and gate tls_templates to support "user" threads that all share the unikernel's tls (and address space)
+	/// Creates a user-space thread that shares the address space and `pid` of its parent.
+	#[cfg(feature = "loadable-applications")]
+	#[allow(clippy::too_many_arguments)]
+	pub fn new_thread(
+		tid: TaskId,
+		parent_pid: ProcessId,
+		core_id: CoreId,
+		task_status: TaskStatus,
+		task_prio: Priority,
+		stacks: TaskStacks,
+		object_map: Arc<RwSpinLock<HashMap<RawFd, Arc<async_lock::RwLock<Fd>>, RandomState>>>,
+		root_page_table: Arc<RootPageTable>,
+		tls_template: Option<Arc<TlsTemplate>>,
+	) -> Task {
+		debug!("Creating user thread {tid} (pid {parent_pid}) on core {core_id}");
+		Task {
+			id: tid,
+			pid: parent_pid,
+			status: task_status,
+			prio: task_prio,
+			last_stack_pointer: VirtAddr::zero(),
+			user_stack_pointer: VirtAddr::zero(),
+			last_fpu_state: FPUState::new(),
+			core_id,
+			stacks,
+			object_map,
+			root_page_table,
+			tls_template,
 		}
 	}
 }

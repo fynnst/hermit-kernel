@@ -404,9 +404,6 @@ pub(crate) extern "x86-interrupt" fn page_fault_handler(
 	crate::arch::kernel::core_local::increment_irq_counter(14);
 
 	// later: CoW (#[cfg(feature = "fork")]) and VMA lazy mapping;
-	// on success: swapgs(&stack_frame); return;
-
-	// later: #[cfg(feature = "user-mode")] RIP == 0 → thread exit
 
 	let faulting_addr = Cr2::read().unwrap();
 
@@ -415,6 +412,24 @@ pub(crate) extern "x86-interrupt" fn page_fault_handler(
 		core_scheduler().get_current_task_id(),
 		faulting_addr
 	);
+
+	// A user thread whose entry function returns jumps to RIP = 0,
+	// which is treated as thread exit.
+	// Supervisor-mode user threads will exit normally,
+	// and the thread_entry function will terminate it.
+	#[cfg(feature = "user-mode")]
+	if error_code.contains(PageFaultErrorCode::USER_MODE)
+		&& error_code.contains(PageFaultErrorCode::INSTRUCTION_FETCH)
+		&& faulting_addr.as_u64() == 0
+	{
+		debug!(
+			"User thread {} returned from entry; exiting cleanly.",
+			core_scheduler().get_current_task_id()
+		);
+		// Keep the kernel GS: `exit` does not return.
+		use crate::scheduler::PerCoreSchedulerExt;
+		core_scheduler().exit(0);
+	}
 
 	error!("Page fault (#PF)!");
 	error!("page_fault_linear_address = {faulting_addr:p}");
@@ -1175,7 +1190,7 @@ mod offset_page_table {
 	}
 }
 
-#[cfg(all(test, feature = "processes"))]
+#[cfg(all(test, target_os = "none", feature = "processes"))]
 mod tests {
 	use alloc::boxed::Box;
 

@@ -7,6 +7,7 @@ use core::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 
 #[cfg(feature = "loadable-applications")]
 use memory_addresses::{PhysAddr, VirtAddr};
+#[cfg(target_os = "none")]
 use x86_64::registers::control::{Cr0, Cr4};
 
 pub(crate) use self::apic::{set_oneshot_timer, wakeup_core};
@@ -176,7 +177,10 @@ const USER_STACK_SIZE: usize = 0x8000;
 #[cfg(feature = "loadable-applications")]
 pub fn load_application<F>(code_size: u64, tls_size: u64, func: F) -> Result<(), ()>
 where
-	F: FnOnce(&'static mut [u8], Option<&'static mut [u8]>) -> Result<(), ()>,
+	F: FnOnce(
+		&'static mut [u8],
+		Option<&'static mut [u8]>,
+	) -> Result<Option<alloc::vec::Vec<u8>>, ()>,
 {
 	use alloc::sync::Arc;
 
@@ -257,7 +261,16 @@ where
 		}
 		processor::writefs(thread_ptr.expose_provenance());
 
-		func(code_slice, Some(block))?;
+		let tls_init = func(code_slice, Some(block))?;
+
+		if let Some(init) = tls_init {
+			let template = Arc::new(crate::scheduler::task::TlsTemplate {
+				size: tls_offset,
+				init,
+			});
+			core_scheduler().set_current_task_tls_template(template);
+		}
+
 		Ok(())
 	} else {
 		func(code_slice, None)?;
