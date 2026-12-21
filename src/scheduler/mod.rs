@@ -17,6 +17,8 @@ use hermit_sync::*;
 #[cfg(target_arch = "riscv64")]
 use riscv::register::sstatus;
 use timer_interrupts::TimerList;
+#[cfg(all(feature = "user-mode", target_arch = "x86_64"))]
+use x86_64::VirtAddr;
 
 use crate::arch::kernel;
 use crate::arch::kernel::core_local::*;
@@ -31,6 +33,8 @@ use crate::arch::kernel::{get_processor_count, interrupts};
 use crate::errno::Errno;
 use crate::fd::{Fd, RawFd};
 use crate::io;
+#[cfg(feature = "user-mode")]
+use crate::mm::vma::VirtualMemoryArea;
 use crate::scheduler::task::*;
 
 #[cfg(all(
@@ -227,6 +231,9 @@ struct NewTask {
 	/// Thread pointer of the new thread. Zero means "do not install a thread pointer".
 	#[cfg(feature = "user-mode")]
 	tls_base: u64,
+	/// VMAs of the process, shared with the spawning thread.
+	#[cfg(feature = "user-mode")]
+	vmas: Arc<RwSpinLock<BTreeMap<VirtAddr, VirtualMemoryArea>>>,
 }
 
 impl From<NewTask> for Task {
@@ -246,6 +253,8 @@ impl From<NewTask> for Task {
 			tls_template,
 			#[cfg(feature = "user-mode")]
 			tls_base,
+			#[cfg(feature = "user-mode")]
+			vmas,
 		} = value;
 
 		// FIXME(ring0): "user-mode" only for now. With a ring-0 thread entry, this branch
@@ -262,6 +271,7 @@ impl From<NewTask> for Task {
 				object_map,
 				root_page_table,
 				tls_template,
+				vmas,
 			);
 			task.create_user_stack_frame(func, arg, tls_base);
 			return task;
@@ -300,6 +310,8 @@ impl PerCoreScheduler {
 			tls_template: None,
 			#[cfg(feature = "user-mode")]
 			tls_base: 0,
+			#[cfg(feature = "user-mode")]
+			vmas: Arc::new(RwSpinLock::new(BTreeMap::new())),
 		};
 
 		// Add it to the task lists.
@@ -361,7 +373,7 @@ impl PerCoreScheduler {
 		let tid = get_tid();
 		let stacks = TaskStacks::new(stack_size);
 
-		let (root_page_table, object_map, tls_template, parent_pid) = {
+		let (root_page_table, object_map, tls_template, vmas, parent_pid) = {
 			let current = core_scheduler().get_current_task();
 			without_interrupts(|| {
 				let borrowed = current.borrow();
@@ -369,6 +381,7 @@ impl PerCoreScheduler {
 					borrowed.root_page_table.clone(),
 					borrowed.object_map.clone(),
 					borrowed.tls_template.clone(),
+					borrowed.vmas.clone(),
 					borrowed.pid,
 				)
 			})
@@ -392,6 +405,7 @@ impl PerCoreScheduler {
 			thread_of: Some((root_page_table, parent_pid)),
 			tls_template,
 			tls_base,
+			vmas,
 		};
 
 		let wakeup = {
@@ -475,6 +489,8 @@ impl PerCoreScheduler {
 			tls_template: None,
 			#[cfg(feature = "user-mode")]
 			tls_base: 0,
+			#[cfg(feature = "user-mode")]
+			vmas: Arc::new(RwSpinLock::new(BTreeMap::new())),
 		};
 
 		// Add it to the task lists.
@@ -610,8 +626,7 @@ impl PerCoreScheduler {
 	}
 
 	/// Returns the Rc<RefCell<Task>> for the currently running task.
-	// FIXME(ring0): "user-mode" only because `spawn_thread` is its only user.
-	#[cfg(feature = "user-mode")]
+	#[cfg(feature = "processes")]
 	#[inline]
 	pub fn get_current_task(&self) -> Rc<RefCell<Task>> {
 		without_interrupts(|| self.current_task.clone())

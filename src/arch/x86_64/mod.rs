@@ -8,7 +8,8 @@ use x86_64::registers::segmentation::SegmentSelector;
 
 use crate::arch::mm::paging::ExceptionStackFrame;
 
-/// Swap the GS register, if the user-space is interrupted.
+// TODO Consider swapping GS register even when using ring-0 apps only (instead of relying on the convention to never touch the GS register)
+/// Swap the GS register if the user-space is interrupted.
 #[cfg(feature = "user-mode")]
 #[inline(always)]
 pub(crate) fn swapgs(stack_frame: &ExceptionStackFrame) {

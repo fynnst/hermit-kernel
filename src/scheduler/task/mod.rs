@@ -3,6 +3,8 @@
 #[cfg(not(feature = "loadable-applications"))]
 pub(crate) mod tls;
 
+#[cfg(feature = "processes")]
+use alloc::collections::BTreeMap;
 use alloc::collections::LinkedList;
 use alloc::rc::Rc;
 use alloc::sync::Arc;
@@ -14,8 +16,11 @@ use core::{cmp, fmt};
 use ahash::RandomState;
 use hashbrown::HashMap;
 use hermit_sync::{OnceCell, RwSpinLock};
+#[cfg(not(target_arch = "x86_64"))]
 use memory_addresses::VirtAddr;
 use smallvec::SmallVec;
+#[cfg(target_arch = "x86_64")]
+use x86_64::VirtAddr;
 
 #[cfg(not(feature = "loadable-applications"))]
 use self::tls::Tls;
@@ -26,6 +31,8 @@ use crate::arch::kernel::core_local::*;
 use crate::arch::kernel::processor::{self, FPUState};
 use crate::arch::kernel::scheduler::TaskStacks;
 use crate::fd::{Fd, RawFd, stdio};
+#[cfg(feature = "processes")]
+use crate::mm::vma::VirtualMemoryArea;
 use crate::scheduler::CoreId;
 
 /// A process's root page table, shared by its threads and released with the last one.
@@ -440,6 +447,8 @@ pub(crate) struct Task {
 	// TLS template. Lower to "loadable-applications" once threads can be spawned in ring 0.
 	#[cfg(feature = "user-mode")]
 	pub tls_template: Option<Arc<TlsTemplate>>,
+	#[cfg(feature = "processes")]
+	pub vmas: Arc<RwSpinLock<BTreeMap<VirtAddr, VirtualMemoryArea>>>,
 }
 
 pub(crate) trait TaskFrame {
@@ -489,6 +498,8 @@ impl Task {
 			// FIXME(ring0): "user-mode" only for now, see `Task::tls_template`.
 			#[cfg(feature = "user-mode")]
 			tls_template: None,
+			#[cfg(feature = "processes")]
+			vmas: Arc::new(RwSpinLock::new(BTreeMap::new())),
 		}
 	}
 
@@ -546,6 +557,8 @@ impl Task {
 			// FIXME(ring0): "user-mode" only for now, see `Task::tls_template`.
 			#[cfg(feature = "user-mode")]
 			tls_template: None,
+			#[cfg(feature = "processes")]
+			vmas: Arc::new(RwSpinLock::new(BTreeMap::new())),
 		}
 	}
 
@@ -567,6 +580,7 @@ impl Task {
 		object_map: Arc<RwSpinLock<HashMap<RawFd, Arc<async_lock::RwLock<Fd>>, RandomState>>>,
 		root_page_table: Arc<RootPageTable>,
 		tls_template: Option<Arc<TlsTemplate>>,
+		vmas: Arc<RwSpinLock<BTreeMap<VirtAddr, VirtualMemoryArea>>>,
 	) -> Task {
 		debug!("Creating user thread {tid} (pid {parent_pid}) on core {core_id}");
 		Task {
@@ -582,6 +596,7 @@ impl Task {
 			object_map,
 			root_page_table,
 			tls_template,
+			vmas,
 		}
 	}
 }
