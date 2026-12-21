@@ -277,7 +277,10 @@ extern "C" fn task_entry(func: extern "C" fn(usize), arg: usize) -> ! {
 /// Entry trampoline of a new user-space thread.
 ///
 /// Crafts an `iretq` frame to enter `func(arg)` in ring 3 on the new user stack.
-#[cfg(feature = "common-os")]
+// FIXME(ring0): Ring-3 only. Add a ring-0 counterpart that calls `func(arg)` in ring 0
+// (no `swapgs`/`iretq`) and terminates the thread with `exit` when `func` returns, as
+// `task_entry` does. Ring-0 threads cannot rely on the RIP = 0 page fault for that.
+#[cfg(feature = "user-mode")]
 #[unsafe(naked)]
 extern "C" fn task_start_user(_f: extern "C" fn(usize), _arg: usize, _user_stack: u64) -> ! {
 	// rdi = func (user entry)
@@ -296,7 +299,10 @@ extern "C" fn task_start_user(_f: extern "C" fn(usize), _arg: usize, _user_stack
 	)
 }
 
-#[cfg(feature = "common-os")]
+// FIXME(ring0): Ring-3 only. Add a ring-0 counterpart for threads of loaded applications
+// without "user-mode": same frame and FS = `tls_fs_base`, but with the ring-0 entry
+// trampoline instead of `task_start_user`.
+#[cfg(feature = "user-mode")]
 impl Task {
 	/// Builds the initial kernel-stack context of a new user-space thread.
 	pub(crate) fn create_user_stack_frame(

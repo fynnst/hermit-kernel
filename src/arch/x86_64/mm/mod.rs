@@ -1,6 +1,6 @@
 pub(crate) mod paging;
 
-#[cfg(feature = "loadable-applications")]
+#[cfg(feature = "user-mode")]
 use memory_addresses::arch::x86_64::{PhysAddr, VirtAddr};
 #[cfg(feature = "loadable-applications")]
 pub use paging::clear_user_space;
@@ -9,14 +9,16 @@ pub use paging::{create_new_root_page_table, drop_user_space};
 #[cfg(feature = "loadable-applications")]
 pub use x86_64::structures::paging::{PageSize, Size4KiB as BasePageSize};
 
-#[cfg(feature = "loadable-applications")]
+#[cfg(feature = "user-mode")]
 use crate::arch::mm::paging::{PageTableEntryFlags, PageTableEntryFlagsExt};
-#[cfg(feature = "loadable-applications")]
+#[cfg(feature = "user-mode")]
 use crate::mm::{FrameAlloc, PageAlloc, PageRangeAllocator};
 
 // TODO Private TLS sections are never freed when a thread exits.
 /// Allocates a private TLS region for a new user-space thread and returns its FS base.
-#[cfg(feature = "loadable-applications")]
+// FIXME(ring0): Gated on "user-mode" because only the ring-3 thread path uses the
+// TLS template. Lower to "loadable-applications" once threads can be spawned in ring 0.
+#[cfg(feature = "user-mode")]
 pub fn allocate_thread_tls(template: &crate::scheduler::task::TlsTemplate) -> u64 {
 	use align_address::Align;
 	use free_list::PageLayout;
@@ -32,9 +34,8 @@ pub fn allocate_thread_tls(template: &crate::scheduler::task::TlsTemplate) -> u6
 	let frame_range = FrameAlloc::allocate(frame_layout).unwrap();
 	let phys_addr = PhysAddr::from(frame_range.start());
 
-	#[cfg_attr(not(feature = "user-mode"), expect(unused_mut))]
+	// FIXME(ring0): Without the USER bit once this is lowered to "loadable-applications".
 	let mut flags = PageTableEntryFlags::normal();
-	#[cfg(feature = "user-mode")]
 	flags.user();
 	paging::map::<BasePageSize>(
 		virt_addr,

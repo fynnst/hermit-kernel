@@ -261,8 +261,12 @@ where
 		}
 		processor::writefs(thread_ptr.expose_provenance());
 
+		#[cfg_attr(not(feature = "user-mode"), expect(unused_variables))]
 		let tls_init = func(code_slice, Some(block))?;
 
+		// FIXME(ring0): Gated on "user-mode" because only the ring-3 thread path uses the
+		// TLS template. Lower to "loadable-applications" once threads can be spawned in ring 0.
+		#[cfg(feature = "user-mode")]
 		if let Some(init) = tls_init {
 			let template = Arc::new(crate::scheduler::task::TlsTemplate {
 				size: tls_offset,

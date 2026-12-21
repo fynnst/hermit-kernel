@@ -229,13 +229,14 @@ pub unsafe extern "C" fn sys_spawn2(
 	stack_size: usize,
 	selector: isize,
 ) -> Tid {
-	#[cfg(feature = "loadable-applications")]
+	// FIXME(ring0): "user-mode" only for now, see `scheduler::spawn_thread`.
+	#[cfg(feature = "user-mode")]
 	{
 		unsafe {
 			scheduler::spawn_thread(func, arg, Priority::from(prio), stack_size, selector).into()
 		}
 	}
-	#[cfg(not(feature = "loadable-applications"))]
+	#[cfg(not(feature = "user-mode"))]
 	{
 		unsafe { scheduler::spawn(func, arg, Priority::from(prio), stack_size, selector).into() }
 	}
@@ -251,12 +252,13 @@ pub unsafe extern "C" fn sys_spawn(
 	selector: isize,
 ) -> i32 {
 	let new_id: i32 = {
-		#[cfg(feature = "loadable-applications")]
+		// FIXME(ring0): "user-mode" only for now, see `scheduler::spawn_thread`.
+		#[cfg(feature = "user-mode")]
 		unsafe {
 			scheduler::spawn_thread(func, arg, Priority::from(prio), USER_STACK_SIZE, selector)
 				.into()
 		}
-		#[cfg(not(feature = "loadable-applications"))]
+		#[cfg(not(feature = "user-mode"))]
 		unsafe {
 			scheduler::spawn(func, arg, Priority::from(prio), USER_STACK_SIZE, selector).into()
 		}

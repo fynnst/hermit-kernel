@@ -216,13 +216,16 @@ struct NewTask {
 	object_map: Arc<RwSpinLock<HashMap<RawFd, Arc<async_lock::RwLock<Fd>>, RandomState>>>,
 	/// `Some` for a user-space thread, which shares the root page table and
 	/// the `pid` of its parent.
-	#[cfg(feature = "processes")]
+	// FIXME(ring0): Gated on "user-mode" because new threads are only entered in ring 3
+	// (`create_user_stack_frame`/`task_start_user`). Lower to "loadable-applications"
+	// (or "processes") once there is a ring-0 thread entry.
+	#[cfg(feature = "user-mode")]
 	thread_of: Option<(Arc<RootPageTable>, ProcessId)>,
 	/// Per-process TLS template, cloned from the spawning thread.
-	#[cfg(feature = "loadable-applications")]
+	#[cfg(feature = "user-mode")]
 	tls_template: Option<Arc<TlsTemplate>>,
 	/// Thread pointer of the new thread. Zero means "do not install a thread pointer".
-	#[cfg(feature = "loadable-applications")]
+	#[cfg(feature = "user-mode")]
 	tls_base: u64,
 }
 
@@ -236,16 +239,18 @@ impl From<NewTask> for Task {
 			core_id,
 			stacks,
 			object_map,
-			#[cfg(feature = "processes")]
+			// FIXME(ring0): "user-mode" only for now, see `NewTask::thread_of`.
+			#[cfg(feature = "user-mode")]
 			thread_of,
-			#[cfg(feature = "loadable-applications")]
+			#[cfg(feature = "user-mode")]
 			tls_template,
-			#[cfg(feature = "loadable-applications")]
+			#[cfg(feature = "user-mode")]
 			tls_base,
 		} = value;
 
-		// FIXME should later also work with feature processes
-		#[cfg(feature = "loadable-applications")]
+		// FIXME(ring0): "user-mode" only for now. With a ring-0 thread entry, this branch
+		// should also work with "loadable-applications" and later "processes".
+		#[cfg(feature = "user-mode")]
 		if let Some((root_page_table, parent_pid)) = thread_of {
 			let mut task = Self::new_thread(
 				tid,
@@ -288,11 +293,12 @@ impl PerCoreScheduler {
 			core_id,
 			stacks,
 			object_map: core_scheduler().get_current_task_object_map(),
-			#[cfg(feature = "processes")]
+			// FIXME(ring0): "user-mode" only for now, see `NewTask::thread_of`.
+			#[cfg(feature = "user-mode")]
 			thread_of: None,
-			#[cfg(feature = "loadable-applications")]
+			#[cfg(feature = "user-mode")]
 			tls_template: None,
-			#[cfg(feature = "loadable-applications")]
+			#[cfg(feature = "user-mode")]
 			tls_base: 0,
 		};
 
@@ -341,7 +347,10 @@ impl PerCoreScheduler {
 	}
 
 	/// Spawns a user-space thread that shares the current task's address space.
-	#[cfg(feature = "processes")]
+	// FIXME(ring0): Gated on "user-mode" because new threads are only entered in ring 3
+	// (`create_user_stack_frame`/`task_start_user`). Lower to "loadable-applications"
+	// (or "processes") once there is a ring-0 thread entry.
+	#[cfg(feature = "user-mode")]
 	pub unsafe fn spawn_thread(
 		func: unsafe extern "C" fn(usize),
 		arg: usize,
@@ -459,11 +468,12 @@ impl PerCoreScheduler {
 			core_id,
 			stacks: TaskStacks::new(current_task_borrowed.stacks.get_user_stack_size()),
 			object_map: current_task_borrowed.object_map.clone(),
-			#[cfg(feature = "processes")]
+			// FIXME(ring0): "user-mode" only for now, see `NewTask::thread_of`.
+			#[cfg(feature = "user-mode")]
 			thread_of: None,
-			#[cfg(feature = "loadable-applications")]
+			#[cfg(feature = "user-mode")]
 			tls_template: None,
-			#[cfg(feature = "loadable-applications")]
+			#[cfg(feature = "user-mode")]
 			tls_base: 0,
 		};
 
@@ -600,7 +610,8 @@ impl PerCoreScheduler {
 	}
 
 	/// Returns the Rc<RefCell<Task>> for the currently running task.
-	#[cfg(feature = "processes")]
+	// FIXME(ring0): "user-mode" only because `spawn_thread` is its only user.
+	#[cfg(feature = "user-mode")]
 	#[inline]
 	pub fn get_current_task(&self) -> Rc<RefCell<Task>> {
 		without_interrupts(|| self.current_task.clone())
@@ -626,7 +637,9 @@ impl PerCoreScheduler {
 		without_interrupts(|| self.current_task.borrow_mut().object_map = object_map);
 	}
 
-	#[cfg(all(target_arch = "x86_64", feature = "loadable-applications"))]
+	// FIXME(ring0): Gated on "user-mode" because only the ring-3 thread path uses the
+	// TLS template. Lower to "loadable-applications" once threads can be spawned in ring 0.
+	#[cfg(all(target_arch = "x86_64", feature = "user-mode"))]
 	#[inline]
 	pub fn set_current_task_tls_template(&mut self, template: Arc<TlsTemplate>) {
 		without_interrupts(|| self.current_task.borrow_mut().tls_template = Some(template));
@@ -1146,7 +1159,10 @@ pub unsafe fn spawn(
 }
 
 /// Spawn a user-space thread that shares the current task's address space.
-#[cfg(feature = "loadable-applications")]
+// FIXME(ring0): Gated on "user-mode" because new threads are only entered in ring 3
+// (`create_user_stack_frame`/`task_start_user`). Lower to "loadable-applications"
+// (or "processes") once there is a ring-0 thread entry.
+#[cfg(feature = "user-mode")]
 pub unsafe fn spawn_thread(
 	func: unsafe extern "C" fn(usize),
 	arg: usize,

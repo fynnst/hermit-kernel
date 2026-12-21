@@ -436,7 +436,9 @@ pub(crate) struct Task {
 	#[cfg(all(target_arch = "x86_64", feature = "processes"))]
 	pub root_page_table: Arc<RootPageTable>,
 	/// Per-process TLS template; `None` without a `PT_TLS` segment.
-	#[cfg(feature = "loadable-applications")]
+	// FIXME(ring0): Gated on "user-mode" because only the ring-3 thread path uses the
+	// TLS template. Lower to "loadable-applications" once threads can be spawned in ring 0.
+	#[cfg(feature = "user-mode")]
 	pub tls_template: Option<Arc<TlsTemplate>>,
 }
 
@@ -449,7 +451,9 @@ pub(crate) trait TaskFrame {
 ///
 /// `size` is the size of the TLS data block and `init` the TLS image of the
 /// freshly loaded binary.
-#[cfg(feature = "loadable-applications")]
+// FIXME(ring0): Gated on "user-mode" because only the ring-3 thread path uses the
+// TLS template. Lower to "loadable-applications" once threads can be spawned in ring 0.
+#[cfg(feature = "user-mode")]
 pub(crate) struct TlsTemplate {
 	pub size: usize,
 	pub init: Vec<u8>,
@@ -482,7 +486,8 @@ impl Task {
 			tls: None,
 			#[cfg(all(target_arch = "x86_64", feature = "processes"))]
 			root_page_table: Arc::new(RootPageTable::new(arch::mm::create_new_root_page_table())),
-			#[cfg(feature = "loadable-applications")]
+			// FIXME(ring0): "user-mode" only for now, see `Task::tls_template`.
+			#[cfg(feature = "user-mode")]
 			tls_template: None,
 		}
 	}
@@ -538,14 +543,19 @@ impl Task {
 			root_page_table: Arc::new(RootPageTable::new_boot(
 				*crate::scheduler::BOOT_ROOT_PAGE_TABLE.get().unwrap(),
 			)),
-			#[cfg(feature = "loadable-applications")]
+			// FIXME(ring0): "user-mode" only for now, see `Task::tls_template`.
+			#[cfg(feature = "user-mode")]
 			tls_template: None,
 		}
 	}
 
-	// FIXME Eventually change to #[cfg(feature = "processes")] and gate tls_templates to support "user" threads that all share the unikernel's tls (and address space)
+	// FIXME(ring0): Gated on "user-mode" because new threads are only entered in ring 3
+	// (`create_user_stack_frame`/`task_start_user`). Lower to "loadable-applications"
+	// (or "processes") once there is a ring-0 thread entry.
+	// Eventually "processes", with the TLS template gated separately, so that ring-0 threads
+	// can share the unikernel's TLS (and address space).
 	/// Creates a user-space thread that shares the address space and `pid` of its parent.
-	#[cfg(feature = "loadable-applications")]
+	#[cfg(feature = "user-mode")]
 	#[allow(clippy::too_many_arguments)]
 	pub fn new_thread(
 		tid: TaskId,
