@@ -76,6 +76,9 @@ default = [
 ## kernel memory shared by all address spaces, and not on a stack in per-process memory.
 processes = ["kernel-stack"]
 
+## Enable the support of classical fork with copy-on-write
+fork = ["processes"]
+
 ## Enables running separately compiled ELF applications.
 ##
 ## The application is not linked into the kernel, but loaded from an ELF file into

@@ -5,17 +5,24 @@ use core::ptr;
 use core::slice;
 use core::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 
+#[cfg(any(feature = "loadable-applications", feature = "fork"))]
+use memory_addresses::PhysAddr;
 #[cfg(feature = "loadable-applications")]
-use memory_addresses::{PhysAddr, VirtAddr};
+use memory_addresses::VirtAddr;
 #[cfg(target_os = "none")]
 use x86_64::registers::control::{Cr0, Cr4};
 
 pub(crate) use self::apic::{set_oneshot_timer, wakeup_core};
+// FIXME(ring0)
+#[cfg(all(feature = "user-mode", feature = "fork"))]
+pub use self::switch::prepare_fork_child_stack;
 use crate::arch::x86_64::kernel::core_local::*;
 #[cfg(any(target_os = "none", feature = "uhyve"))]
 use crate::env;
 #[cfg(feature = "uhyve")]
 use crate::env::UhyveStartInfo;
+#[cfg(feature = "fork")]
+use crate::mm::frame_ref_inc_all;
 
 pub mod apic;
 #[cfg(all(target_arch = "x86_64", feature = "bga"))]
@@ -208,6 +215,8 @@ where
 	// Allocate zeroed to avoid exposing old data from a previous process
 	let frame_range = FrameAlloc::allocate_zeroed(layout).unwrap();
 	let physaddr = PhysAddr::from(frame_range.start());
+	#[cfg(feature = "fork")]
+	frame_ref_inc_all(physaddr, code_size);
 
 	let mut flags = PageTableEntryFlags::normal();
 	#[cfg(feature = "user-mode")]
@@ -256,6 +265,8 @@ where
 		let layout = PageLayout::from_size(tls_memsz).unwrap();
 		let frame_range = FrameAlloc::allocate(layout).unwrap();
 		let physaddr = PhysAddr::from(frame_range.start());
+		#[cfg(feature = "fork")]
+		frame_ref_inc_all(physaddr, tls_memsz);
 
 		#[cfg_attr(not(feature = "user-mode"), expect(unused_mut))]
 		let mut flags = PageTableEntryFlags::normal();
@@ -380,6 +391,8 @@ pub unsafe fn jump_to_user_land(
 				),
 			);
 	}
+	#[cfg(feature = "fork")]
+	frame_ref_inc_all(phys_addr, USER_STACK_SIZE);
 
 	// argv and envp are null-terminated pointer arrays on the user stack.
 	let ptr_count = args.len() + 1 + envs.len() + 1;

@@ -1,3 +1,4 @@
+// FIXME(ring0): Imports of `sys_mmap`, see there.
 #[cfg(feature = "user-mode")]
 use core::ops::Bound;
 
@@ -6,8 +7,10 @@ use memory_addresses::VirtAddr;
 #[cfg(target_arch = "x86_64")]
 use x86_64::VirtAddr;
 
+// FIXME(ring0): See `sys_mmap`.
 #[cfg(feature = "user-mode")]
 use crate::arch::kernel::core_local::core_scheduler;
+// FIXME(ring0): See `sys_mmap`.
 #[cfg(feature = "user-mode")]
 use crate::errno::Errno;
 
@@ -65,11 +68,13 @@ bitflags! {
 	}
 }
 
+// FIXME(ring0): Only used by `sys_mmap`, see there.
 #[cfg(feature = "user-mode")]
 const HEAP_START_ADDR: VirtAddr = VirtAddr::new(0x0140_0000_0000);
 
 /// Creates a new virtual memory mapping of the `size` specified with
 /// protection bits specified in `prot_flags`.
+// FIXME(ring0): Only reachable via the ring-3 syscall table for now. Lower to "loadable-applications" once ring-0 apps can call `sys_mmap`.
 #[cfg(feature = "user-mode")]
 #[hermit_macro::system(errno)]
 #[unsafe(no_mangle)]

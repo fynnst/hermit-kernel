@@ -63,7 +63,11 @@ use talc::source::Manual;
 
 pub use self::mapped_page_box::MappedPageBox;
 pub use self::page_range_alloc::{PageRangeAllocator, PageRangeBox};
+#[cfg(feature = "fork")]
+pub use self::physicalmem::copy_page;
 pub use self::physicalmem::{FrameAlloc, FrameBox};
+#[cfg(feature = "fork")]
+pub use self::physicalmem::{frame_ref_dec, frame_ref_inc};
 pub use self::virtualmem::{PageAlloc, PageBox};
 use crate::arch;
 #[cfg(any(target_arch = "x86_64", target_arch = "riscv64"))]
@@ -346,5 +350,14 @@ pub(crate) fn unmap(virtual_address: VirtAddr, size: usize) {
 		}
 	} else {
 		panic!("No page table entry for virtual address {virtual_address:p}");
+	}
+}
+
+#[cfg(feature = "fork")]
+pub fn frame_ref_inc_all(base_addr: PhysAddr, code_size: usize) {
+	use x86_64::structures::paging::Size4KiB as BasePageSize;
+
+	for i in 0..code_size / BasePageSize::SIZE as usize {
+		frame_ref_inc(base_addr + i * BasePageSize::SIZE as usize);
 	}
 }

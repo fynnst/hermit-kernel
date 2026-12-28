@@ -180,6 +180,26 @@ impl TaskStacks {
 		}
 	}
 
+	/// Returns the start address of the stack region (virt_addr of CommonStack)
+	// FIXME(ring0): Only used by the fork path, which is "user-mode" only for now (see `prepare_fork_child_stack`). Lower to "fork" once the ring-0 return path exists.
+	#[cfg(all(feature = "user-mode", feature = "fork"))]
+	pub fn get_stack_virt_addr(&self) -> VirtAddr {
+		match self {
+			TaskStacks::Boot(stacks) => stacks.stack,
+			TaskStacks::Common(stacks) => stacks.virt_addr,
+		}
+	}
+
+	/// Returns the total size of all stacks combined
+	// FIXME(ring0): Only used by the fork path, which is "user-mode" only for now (see `prepare_fork_child_stack`). Lower to "fork" once the ring-0 return path exists.
+	#[cfg(all(feature = "user-mode", feature = "fork"))]
+	pub fn get_total_stack_size(&self) -> usize {
+		match self {
+			TaskStacks::Boot(_) => KERNEL_STACK_SIZE,
+			TaskStacks::Common(stacks) => stacks.total_size,
+		}
+	}
+
 	pub fn get_user_stack(&self) -> VirtAddr {
 		match self {
 			TaskStacks::Boot(_) => VirtAddr::zero(),
