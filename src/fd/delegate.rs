@@ -8,6 +8,8 @@ use delegate::delegate;
 
 use crate::fd::eventfd::EventFd;
 use crate::fd::null_file::NullFile;
+#[cfg(feature = "processes")]
+use crate::fd::pipe::{PipeReceiver, PipeSender};
 use crate::fd::random_file::RandomFile;
 #[cfg(feature = "tcp")]
 use crate::fd::socket::tcp;
@@ -43,6 +45,10 @@ pub(crate) enum Fd {
 	#[cfg(feature = "uhyve")]
 	UhyveStderr(UhyveStderr),
 	EventFd(EventFd),
+	#[cfg(feature = "processes")]
+	PipeReceiver(PipeReceiver),
+	#[cfg(feature = "processes")]
+	PipeSender(PipeSender),
 	#[cfg(feature = "tcp")]
 	TcpSocket(tcp::Socket),
 	#[cfg(feature = "udp")]
@@ -98,6 +104,10 @@ fd_from! {
 	#[cfg(feature = "uhyve")]
 	UhyveStderr(UhyveStderr),
 	EventFd(EventFd),
+	#[cfg(feature = "processes")]
+	PipeReceiver(PipeReceiver),
+	#[cfg(feature = "processes")]
+	PipeSender(PipeSender),
 	#[cfg(feature = "tcp")]
 	TcpSocket(tcp::Socket),
 	#[cfg(feature = "udp")]
@@ -137,6 +147,10 @@ impl ObjectInterface for Fd {
 			#[cfg(feature = "uhyve")]
 			Self::UhyveStderr(fd) => fd,
 			Self::EventFd(fd) => fd,
+			#[cfg(feature = "processes")]
+			Self::PipeReceiver(fd) => fd,
+			#[cfg(feature = "processes")]
+			Self::PipeSender(fd) => fd,
 			#[cfg(feature = "tcp")]
 			Self::TcpSocket(fd) => fd,
 			#[cfg(feature = "udp")]
