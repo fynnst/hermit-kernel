@@ -1456,3 +1456,52 @@ mod tests {
 		assert_eq!(roots.len(), NUM_TASKS + 1, "tasks share a root page table");
 	}
 }
+
+// FIXME(ring0): "user-mode" only for now, see `NewTask::thread_of`.
+#[cfg(all(
+	test,
+	target_os = "none",
+	target_arch = "x86_64",
+	feature = "user-mode"
+))]
+mod thread_tests {
+	use super::*;
+
+	/// Entry point of the test thread, which is never scheduled.
+	extern "C" fn never_runs(_arg: usize) {}
+
+	#[test_case]
+	fn thread_shares_the_root_page_table_and_pid_of_its_parent() {
+		let (root_page_table, object_map, vmas, pid) = without_interrupts(|| {
+			let current = core_scheduler().get_current_task();
+			let current = current.borrow();
+			(
+				current.root_page_table.clone(),
+				current.object_map.clone(),
+				current.vmas.clone(),
+				current.pid,
+			)
+		});
+
+		// The task is only created, but never inserted into a ready queue.
+		let thread = Task::from(NewTask {
+			tid: get_tid(),
+			func: never_runs,
+			arg: 0,
+			prio: NORMAL_PRIO,
+			core_id: core_id(),
+			stacks: TaskStacks::new(0),
+			object_map,
+			thread_of: Some((root_page_table.clone(), pid)),
+			tls_template: None,
+			tls_base: 0,
+			vmas,
+		});
+
+		assert!(
+			Arc::ptr_eq(&thread.root_page_table, &root_page_table),
+			"the thread has its own root page table"
+		);
+		assert_eq!(thread.pid, pid, "the thread has its own pid");
+	}
+}

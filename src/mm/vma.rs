@@ -146,3 +146,96 @@ pub extern "C" fn sys_mmap(
 
 	-i32::from(Errno::Inval)
 }
+
+// FIXME(ring0): "user-mode" only for now, see `sys_mmap`.
+#[cfg(all(test, target_os = "none", feature = "user-mode"))]
+mod tests {
+	use alloc::collections::BTreeMap;
+	use alloc::sync::Arc;
+	use core::ptr;
+
+	use hermit_sync::{RwSpinLock, without_interrupts};
+
+	use super::*;
+
+	const RW: VirtualMemoryAreaProt =
+		VirtualMemoryAreaProt::READ.union(VirtualMemoryAreaProt::WRITE);
+
+	/// Start of a code VMA below the heap, like the one of a loaded application.
+	const CODE_START: VirtAddr = VirtAddr::new(0x0100_0000_0000);
+
+	fn vma(start: VirtAddr, size: u64, mem_type: MemoryType) -> VirtualMemoryArea {
+		VirtualMemoryArea::new(start, start + size, RW, mem_type)
+	}
+
+	/// Runs `f` with exactly `vmas` as the VMAs of the current task and removes them afterwards.
+	fn with_vmas(
+		vmas: &[VirtualMemoryArea],
+		f: impl FnOnce(&Arc<RwSpinLock<BTreeMap<VirtAddr, VirtualMemoryArea>>>),
+	) {
+		let current_vmas =
+			without_interrupts(|| core_scheduler().get_current_task().borrow().vmas.clone());
+		assert!(
+			current_vmas.read().is_empty(),
+			"the test task already has VMAs"
+		);
+
+		for vma in vmas {
+			current_vmas.write().insert(vma.start, *vma);
+		}
+		f(&current_vmas);
+		current_vmas.write().clear();
+	}
+
+	#[test_case]
+	fn mmap_creates_the_heap_at_heap_start() {
+		with_vmas(&[vma(CODE_START, 0x1000, MemoryType::CODE)], |vmas| {
+			let mut addr = ptr::null_mut();
+
+			assert_eq!(sys_mmap(0x1000, RW, &mut addr), 0);
+			assert_eq!(addr, HEAP_START_ADDR.as_mut_ptr());
+			assert_eq!(
+				vmas.read()[&HEAP_START_ADDR].end,
+				HEAP_START_ADDR + 0x1000u64
+			);
+		});
+	}
+
+	#[test_case]
+	fn mmap_extends_the_vma_ending_at_the_given_address() {
+		with_vmas(&[vma(HEAP_START_ADDR, 0x1000, MemoryType::HEAP)], |vmas| {
+			let mut addr = (HEAP_START_ADDR + 0x1000u64).as_mut_ptr();
+
+			assert_eq!(sys_mmap(0x1000, RW, &mut addr), 0);
+			assert_eq!(
+				vmas.read()[&HEAP_START_ADDR].end,
+				HEAP_START_ADDR + 0x2000u64
+			);
+		});
+	}
+
+	#[test_case]
+	fn mmap_rejects_an_address_that_is_not_the_end_of_a_vma() {
+		with_vmas(&[vma(HEAP_START_ADDR, 0x2000, MemoryType::HEAP)], |_| {
+			let mut addr = (HEAP_START_ADDR + 0x1000u64).as_mut_ptr();
+
+			assert_eq!(sys_mmap(0x1000, RW, &mut addr), -i32::from(Errno::Inval));
+		});
+	}
+
+	#[test_case]
+	fn mmap_rejects_growing_into_the_next_vma() {
+		let next_start = HEAP_START_ADDR + 0x2000u64;
+		with_vmas(
+			&[
+				vma(HEAP_START_ADDR, 0x1000, MemoryType::HEAP),
+				vma(next_start, 0x1000, MemoryType::STACK),
+			],
+			|_| {
+				let mut addr = (HEAP_START_ADDR + 0x1000u64).as_mut_ptr();
+
+				assert_eq!(sys_mmap(0x2000, RW, &mut addr), -i32::from(Errno::Nomem));
+			},
+		);
+	}
+}

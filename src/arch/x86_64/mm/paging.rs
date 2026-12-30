@@ -1457,6 +1457,160 @@ mod tests {
 	}
 
 	#[test_case]
+	fn first_access_maps_a_page_of_the_vma() {
+		use crate::arch::kernel::core_local::core_scheduler;
+		use crate::mm::vma::{MemoryType, VirtualMemoryArea, VirtualMemoryAreaProt};
+
+		let addr = VirtAddr::new(PRIVATE_ADDR);
+		let start = x86_64::VirtAddr::from(addr);
+		let vma = VirtualMemoryArea::new(
+			start,
+			start + BasePageSize::SIZE,
+			VirtualMemoryAreaProt::READ | VirtualMemoryAreaProt::WRITE,
+			MemoryType::HEAP,
+		);
+		let vmas = without_interrupts(|| core_scheduler().get_current_task().borrow().vmas.clone());
+		vmas.write().insert(start, vma);
+
+		let root = create_new_root_page_table();
+		let value = with_root(root, || {
+			assert!(
+				!is_mapped(addr),
+				"the page is mapped before the first access"
+			);
+			let value = unsafe { addr.as_ptr::<u64>().read_volatile() };
+			assert!(is_mapped(addr), "the first access did not map the page");
+			value
+		});
+		assert_eq!(value, 0, "the new page is not zeroed");
+
+		vmas.write().remove(&start);
+		drop_user_space(root);
+	}
+
+	// FIXME(ring0): `mark_user_pages_copy_on_write` only marks USER pages, so CoW only
+	// works with "user-mode" for now. Lower to "fork" once it covers ring-0 processes.
+	#[cfg(all(feature = "fork", feature = "user-mode"))]
+	mod copy_on_write {
+		use super::*;
+		use crate::arch::mm::copy_current_root_page_table;
+		use crate::mm::{frame_ref_dec, frame_ref_inc};
+
+		/// Maps a new writable user page at `addr` into the current address space.
+		///
+		/// Like a lazily mapped page, the frame starts with a reference count of 1.
+		fn map_user_page(addr: VirtAddr) -> PhysAddr {
+			let frame = allocate_frame();
+			let mut flags = PageTableEntryFlags::normal();
+			flags.user();
+			map::<BasePageSize>(addr, frame, 1, flags);
+			frame_ref_inc(frame);
+			frame
+		}
+
+		fn flags_of(addr: VirtAddr) -> PageTableEntryFlags {
+			match unsafe { identity_mapped_page_table() }.translate(addr.into()) {
+				TranslateResult::Mapped { flags, .. } => flags,
+				_ => panic!("{addr:p} is not mapped"),
+			}
+		}
+
+		#[test_case]
+		fn marking_write_protects_writable_user_pages() {
+			let addr = VirtAddr::new(PRIVATE_ADDR);
+			let root = create_new_root_page_table();
+
+			let flags = with_root(root, || {
+				map_user_page(addr);
+				mark_user_pages_copy_on_write();
+				flags_of(addr)
+			});
+
+			assert!(!flags.contains(PageTableEntryFlags::WRITABLE));
+			assert!(flags.contains(PageTableEntryFlags::BIT_9));
+
+			drop_user_space(root);
+		}
+
+		#[test_case]
+		fn copied_root_page_table_maps_the_same_frames() {
+			let addr = VirtAddr::new(PRIVATE_ADDR);
+			let root = create_new_root_page_table();
+
+			let (frame, child) = with_root(root, || {
+				(map_user_page(addr), copy_current_root_page_table())
+			});
+			let child_frame = with_root(child, || virtual_to_physical(addr));
+
+			assert_eq!(child_frame, Some(frame));
+
+			drop_user_space(child);
+			drop_user_space(root);
+		}
+
+		#[test_case]
+		fn copying_the_root_page_table_counts_the_child_reference() {
+			let addr = VirtAddr::new(PRIVATE_ADDR);
+			let root = create_new_root_page_table();
+
+			let (frame, child) = with_root(root, || {
+				(map_user_page(addr), copy_current_root_page_table())
+			});
+
+			// The count went from 1 to 2, so dropping one reference must not reach zero.
+			assert!(
+				!frame_ref_dec(frame),
+				"the child's reference was not counted"
+			);
+			frame_ref_inc(frame);
+
+			drop_user_space(child);
+			drop_user_space(root);
+		}
+
+		#[test_case]
+		fn write_to_a_shared_page_gives_the_writer_a_private_copy() {
+			let addr = VirtAddr::new(PRIVATE_ADDR);
+			let ptr = addr.as_mut_ptr::<u64>();
+			let root = create_new_root_page_table();
+
+			let child = with_root(root, || {
+				map_user_page(addr);
+				unsafe { ptr.write_volatile(1) };
+				mark_user_pages_copy_on_write();
+				copy_current_root_page_table()
+			});
+			with_root(child, || unsafe { ptr.write_volatile(2) });
+			let parent_value = with_root(root, || unsafe { ptr.read_volatile() });
+
+			assert_eq!(
+				parent_value, 1,
+				"the child's write is visible in the parent"
+			);
+
+			drop_user_space(child);
+			drop_user_space(root);
+		}
+
+		#[test_case]
+		fn write_to_an_unshared_page_reuses_its_frame() {
+			let addr = VirtAddr::new(PRIVATE_ADDR);
+			let root = create_new_root_page_table();
+
+			let (frame, frame_after_write) = with_root(root, || {
+				let frame = map_user_page(addr);
+				mark_user_pages_copy_on_write();
+				unsafe { addr.as_mut_ptr::<u64>().write_volatile(1) };
+				(frame, virtual_to_physical(addr))
+			});
+
+			assert_eq!(frame_after_write, Some(frame));
+
+			drop_user_space(root);
+		}
+	}
+
+	#[test_case]
 	fn new_root_page_table_shares_only_the_kernel_half() {
 		let kernel_entry_addr = unsafe { identity_mapped_page_table() }.level_4_table()[0].addr();
 

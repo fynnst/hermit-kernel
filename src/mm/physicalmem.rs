@@ -120,7 +120,6 @@ pub type FrameBox = PageRangeBox<FrameAlloc>;
 pub fn copy_page(src_phys: PhysAddr) -> PhysAddr {
 	use x86_64::structures::paging::PageTableFlags;
 
-	use crate::arch::mm::paging::BasePageSize;
 	use crate::mm::PageBox;
 
 	let frame_layout = PageLayout::from_size(BasePageSize::SIZE as usize).unwrap();
@@ -328,4 +327,30 @@ unsafe fn detect_from_start_info() -> usize {
 
 	let free_frames = PHYSICAL_FRAMES.lock().free_frames();
 	free_frames * FRAME_SIZE
+}
+
+#[cfg(all(test, target_os = "none", feature = "fork"))]
+mod tests {
+	use super::*;
+
+	#[test_case]
+	fn frame_ref_dec_reports_when_the_last_reference_is_gone() {
+		let layout = PageLayout::from_size(FRAME_SIZE).unwrap();
+		let range = FrameAlloc::allocate(layout).unwrap();
+		let frame = PhysAddr::from(range.start());
+
+		frame_ref_inc(frame);
+		frame_ref_inc(frame);
+
+		assert!(
+			!frame_ref_dec(frame),
+			"the count 2 -> 1 was reported as zero"
+		);
+		assert!(
+			frame_ref_dec(frame),
+			"the count 1 -> 0 was not reported as zero"
+		);
+
+		unsafe { FrameAlloc::deallocate(range) };
+	}
 }

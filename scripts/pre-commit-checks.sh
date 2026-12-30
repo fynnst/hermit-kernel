@@ -30,6 +30,8 @@ CLIPPY_FEATURES=(
 	"processes"
 	"loadable-applications"
 	"user-mode"
+	# TODO: add "fork" on its own once it builds without "user-mode".
+	"user-mode,fork"
 	"common-os"
 	"common-os,smp,fsgsbase"
 	"acpi,dns,fsgsbase,pci,smp,vga,initramfs"
@@ -40,6 +42,8 @@ KERNEL_TEST_FEATURES=(
 	""
 	"processes"
 	"processes,smp"
+	"user-mode"
+	"user-mode,fork,smp"
 )
 
 # Step 6: "package|features|extra args" per entry.

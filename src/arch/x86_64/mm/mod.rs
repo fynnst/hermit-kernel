@@ -204,3 +204,46 @@ pub fn allocate_thread_tls(template: &crate::scheduler::task::TlsTemplate) -> u6
 		thread_ptr
 	}
 }
+
+#[cfg(all(test, target_os = "none", feature = "user-mode"))]
+mod tests {
+	use alloc::vec;
+	use core::ptr;
+
+	use super::*;
+	use crate::scheduler::task::TlsTemplate;
+
+	/// A TLS template with 4 bytes of `.tdata` and 12 bytes of `.tbss`.
+	fn template() -> TlsTemplate {
+		TlsTemplate {
+			size: 16,
+			init: vec![1, 2, 3, 4],
+		}
+	}
+
+	// The TLS blocks below are leaked, because TLS blocks cannot be freed yet
+	// (see the TODO at `allocate_thread_tls`).
+
+	#[test_case]
+	fn thread_pointer_points_to_itself() {
+		let thread_ptr = allocate_thread_tls(&template());
+
+		let tcb = unsafe { *ptr::with_exposed_provenance::<u64>(thread_ptr as usize) };
+		assert_eq!(tcb, thread_ptr, "the TCB does not store the thread pointer");
+	}
+
+	#[test_case]
+	fn tls_block_holds_tdata_followed_by_zeroed_tbss() {
+		let template = template();
+		let thread_ptr = allocate_thread_tls(&template);
+
+		// TLS variant II: the TLS block lies directly below the thread pointer.
+		let block = unsafe {
+			core::slice::from_raw_parts(
+				ptr::with_exposed_provenance::<u8>(thread_ptr as usize - template.size),
+				template.size,
+			)
+		};
+		assert_eq!(block, [1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+	}
+}
