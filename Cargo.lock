@@ -1395,7 +1395,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1422,6 +1422,13 @@ name = "exclusive_cell"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d5b9e9908e50b47ebbc3d6fd66ed295b997c270e8d2312a035bcc62722a160ef"
+
+[[package]]
+name = "false"
+version = "0.0.0"
+dependencies = [
+ "hermit",
+]
 
 [[package]]
 name = "fastrand"
@@ -1498,6 +1505,14 @@ name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
+
+[[package]]
+name = "fork"
+version = "0.0.0"
+dependencies = [
+ "hermit",
+ "hermit-abi 0.5.3",
+]
 
 [[package]]
 name = "form_urlencoded"
@@ -1866,21 +1881,16 @@ dependencies = [
 name = "hermit"
 version = "0.13.2"
 dependencies = [
+ "align-address 0.4.0",
  "cc",
  "generic_once_cell",
- "hermit-abi 0.4.0",
+ "hermit-abi 0.5.3",
  "home",
  "libm",
  "spinning_top",
  "take-static",
- "talc 4.4.3",
+ "talc",
 ]
-
-[[package]]
-name = "hermit-abi"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fbf6a919d6cf397374f7dfeeea91d974c7c0a7221d0d0f4f20d859d329e53fcc"
 
 [[package]]
 name = "hermit-abi"
@@ -1970,7 +1980,7 @@ dependencies = [
  "smallvec",
  "smoltcp",
  "take-static",
- "talc 5.1.1",
+ "talc",
  "tar-no-std",
  "thiserror",
  "time",
@@ -2970,6 +2980,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13bee6c73da26345c729282832b60b0363cf3dd9f4bfd81d8551b7a1c889a113"
 
 [[package]]
+name = "pipe"
+version = "0.0.0"
+dependencies = [
+ "hermit",
+ "hermit-abi 0.5.3",
+]
+
+[[package]]
 name = "pkcs1"
 version = "0.7.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3452,7 +3470,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3823,6 +3841,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "spawn"
+version = "0.0.0"
+dependencies = [
+ "hermit",
+ "hermit-abi 0.5.3",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3944,15 +3970,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf67eb0a80961fdb5df5e14b75c5b9fc93bdbf88b00d0260b7eec55041c4fe01"
 dependencies = [
  "call-once",
-]
-
-[[package]]
-name = "talc"
-version = "4.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3ae828aa394de34c7de08f522d1b86bd1c182c668d27da69caadda00590f26d"
-dependencies = [
- "lock_api",
 ]
 
 [[package]]
@@ -4250,6 +4267,13 @@ checksum = "93950c9f0fb7d6d36ae73ac4326be946b81816f8559bf10a01087064e2dd4509"
 dependencies = [
  "raw-cpuid",
  "x86_64",
+]
+
+[[package]]
+name = "true"
+version = "0.0.0"
+dependencies = [
+ "hermit",
 ]
 
 [[package]]
@@ -4809,7 +4833,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

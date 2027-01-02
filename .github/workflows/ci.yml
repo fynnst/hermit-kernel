@@ -132,6 +132,18 @@ jobs:
           cargo xtask build --arch aarch64 --no-default-features
           cargo xtask build --arch aarch64_be --no-default-features
 
+  build-common-os:
+    name: Build common-os
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mkroening/rust-toolchain-toml@main
+      # The common-os shim in crates/hermit is only compiled for `target_os = "hermit"` with
+      # `hermit/common-os`, so no other job compiles it. The examples are only built, not run:
+      # running them needs a loader program and a disk image (see hermit-os/boot-image).
+      - name: Build common-os shim and examples
+        run: cargo build -Zbuild-std=std,panic_abort -Zbuild-std-features=compiler-builtins-mem --target x86_64-unknown-hermit --no-default-features --features hermit/common-os --package true --package false --package fork --package spawn --package pipe --package hello_world
+
   test-x86_64:
     name: Test
     runs-on: ubuntu-26.04

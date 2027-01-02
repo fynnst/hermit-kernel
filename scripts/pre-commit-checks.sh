@@ -52,6 +52,16 @@ APPS=(
 	"thread_test|hermit/loader,hermit/processes|--smp 4"
 )
 
+# Step 7: packages built against the common-os shim in crates/hermit (built only, not run).
+COMMON_OS_PACKAGES=(
+	true
+	false
+	fork
+	spawn
+	pipe
+	hello_world
+)
+
 STEP_NAMES=(
 	""
 	"Format and whitespace       (seconds)"
@@ -60,6 +70,7 @@ STEP_NAMES=(
 	"In-kernel unit tests in QEMU"
 	"Integration tests in QEMU    (tests/*.rs)"
 	"hermit-rs apps in QEMU       (hello_world, thread_test)"
+	"common-os shim and examples  (build only, x86_64-unknown-hermit)"
 )
 
 # ---------------------------------------------------------------------------
@@ -134,6 +145,16 @@ step6() {
 	done
 }
 
+step7() {
+	local packages=()
+	for pkg in "${COMMON_OS_PACKAGES[@]}"; do
+		packages+=(--package "$pkg")
+	done
+	run cargo build -Zbuild-std=std,panic_abort -Zbuild-std-features=compiler-builtins-mem \
+		--target x86_64-unknown-hermit --no-default-features --features hermit/common-os \
+		"${packages[@]}"
+}
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -146,14 +167,14 @@ case "${1:-}" in
 	exit 0
 	;;
 -a | --all)
-	STEPS="1 2 3 4 5 6"
+	STEPS="1 2 3 4 5 6 7"
 	;;
 "")
 	echo "Pre-commit checks:"
 	print_steps
 	read -rp "Steps to run (e.g. '1 2 4', 'a' = all) [$DEFAULT_STEPS]: " STEPS
 	STEPS=${STEPS:-$DEFAULT_STEPS}
-	[[ $STEPS == a* ]] && STEPS="1 2 3 4 5 6"
+	[[ $STEPS == a* ]] && STEPS="1 2 3 4 5 6 7"
 	;;
 *)
 	STEPS="$*"
@@ -162,7 +183,7 @@ esac
 
 STEPS=${STEPS//,/ }
 for s in $STEPS; do
-	if ! [[ $s =~ ^[1-6]$ ]]; then
+	if ! [[ $s =~ ^[1-7]$ ]]; then
 		echo "Unknown step '$s'"
 		exit 2
 	fi
